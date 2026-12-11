@@ -1,53 +1,30 @@
-import Reader
 import json
-from alive_progress import alive_bar
-from collections import defaultdict
+from pathlib import Path
 
-##################################################
-# function for adding edge to graph 
-def add_edge(start, end, weight, graph):
-    if (graph[start] != None):
-        graph[start].append([end, weight])
-    else:
-        graph[start] = [end, weight]
+from Reader import GramCounts, read_document
 
-##################################################
-# Main function
-def get_data(files):
-    with open("data.json", "w") as f:
-        json.dump("{}", f)
-         
-    
-    graph = defaultdict(list)
-    # Spinning Loader
-    with alive_bar(len(files)) as bar:
-        # Read each PDF
-        for i in range(len(files)):
-            print('\nReading: ', files[i])
-            bar()
-            path = ('files/' + files[i])
-            if files[i].endswith('.pdf'):
-                Reader.read_pdf(path)
-            elif files[i].endswith('.txt'):
-                Reader.read_txt(path)
-            else:
-                continue
 
-    ##################################################
-    # Use the data as a graph, where the frequency of digrams are weights
+def build_graph(counts: GramCounts) -> dict[str, list[list[str | int]]]:
+    graph: dict[str, list[list[str | int]]] = {}
+    for pair, weight in counts.digram.items():
+        if pair[0] != pair[1]:
+            graph.setdefault(pair[0], []).append([pair[1], weight])
+    return graph
 
-    # Given a digram, parse the left (start) and right (end) elements
-    # Weight is the digram's frequency
 
-    with open('data.json') as file:
-        data = json.load(file)
-        digram = data['digram']
-        for di in digram:
-            start = di[0]
-            end = di[1]
-            weight = digram[di]
-            if (start != end):
-                add_edge(start, end, weight, graph)
+def get_data(folder: Path, output_folder: Path) -> GramCounts:
+    counts = GramCounts()
+    for path in sorted(folder.iterdir()):
+        if path.is_file() and path.suffix.lower() in {".txt", ".pdf"}:
+            print(f"Reading: {path.name}")
+            read_document(path, counts)
 
-    with open("graph.json", "w") as f:
-	    json.dump(graph, f, indent=4, sort_keys=True)
+    data = {
+        "monogram": dict(sorted(counts.monogram.items(), key=lambda item: item[1])),
+        "digram": dict(sorted(counts.digram.items(), key=lambda item: item[1])),
+    }
+    with (output_folder / "data.json").open("w", encoding="utf-8") as file:
+        json.dump(data, file, indent=4)
+    with (output_folder / "graph.json").open("w", encoding="utf-8") as file:
+        json.dump(build_graph(counts), file, indent=4, sort_keys=True)
+    return counts

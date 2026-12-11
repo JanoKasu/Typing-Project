@@ -1,126 +1,42 @@
-import json
-import PyPDF2
 import re
-import numpy as np
-from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
 
-##################################################
+from PyPDF2 import PdfReader
 
-# Takes the full dictionary of a grams as an argument
-def sort(grams):
-    keys = list(grams.keys())
-    values = list(grams.values())
-    sorted_value_index = np.argsort(values)
-    grams = {keys[i]: values[i] for i in sorted_value_index}
-    return grams
 
-##################################################
-# Read PDF files
+@dataclass
+class GramCounts:
+    monogram: dict[str, int] = field(default_factory=dict)
+    digram: dict[str, int] = field(default_factory=dict)
 
-def read_pdf(path):
-    try:
-        # Get the existing data from the JSON file
-        with open("data.json") as f:
-            file = json.loads(f.read())
-            if "monogram" in file:
-                monogram = file["monogram"]
-            else:
-                monogram = defaultdict()
+    def add_line(self, text: str) -> None:
+        # Preserve the original filtering and line/page boundaries.
+        text = re.sub(r"[^a-z,./;]", "", text.lower())
+        for char in text:
+            self.monogram[char] = self.monogram.get(char, 0) + 1
+        for first, second in zip(text, text[1:]):
+            pair = first + second
+            reverse = second + first
+            key = reverse if reverse in self.digram else pair
+            self.digram[key] = self.digram.get(key, 0) + 1
 
-            if "digram" in file:
-                digram = file["digram"]
-            else:
-                digram = defaultdict()
 
-        # Get the number of times a monogram or digram appears
-        # This loop is for the pages
-        pdfReader = PyPDF2.PdfReader(path)
+def count_text(text: str) -> GramCounts:
+    counts = GramCounts()
+    for line in text.splitlines():
+        counts.add_line(line)
+    return counts
 
-        for page in pdfReader.pages:
-            words = page.extract_text().lower()
-            # Remove non-ASCII characters from the text
-            words = re.sub(r'[^\x61-\x7A,./;]', '', words).split()
-            
-            # This loop is for the words
-            for word in words:
-                # This loop is for sets of 1 letter (monograms)
-                for k in range(len(word)):
-                    gram = word[k]
-                    if gram in monogram:
-                        monogram[gram] = monogram.get(gram) + 1
-                    else:
-                        monogram[gram] = 1
-                
-                # This loop is for sets of 2 letters (digrams)
-                for char in range(len(word) - 1):
-                    di = word[char] + word[char+1]
-                    reverse = word[char+1] + word[char]
-                    if reverse in digram:
-                        digram[reverse] = digram.get(reverse) + 1
-                    elif di in digram:
-                        digram[di] = digram.get(di) + 1
-                    else:
-                        digram[di] = 1
-    except Exception:
-        print(Exception)
 
-    ##################################################
-    # Sort the dictionaries by value (small -> large)
-
-    monogram = sort(monogram)
-    digram = sort(digram)
-
-    # Store the data in a json file
-    with open("data.json", "w") as outfile:
-        grams = { 'monogram' : monogram, 'digram' : digram }
-        json.dump(grams, outfile, indent=4 )
-
-##################################################
-# Read text files
-
-def read_txt(path):
-    # Get the existing data from the JSON file
-    with open("data.json") as f:
-        file = json.loads(f.read())
-        if file.__contains__("monogram"):
-            monogram = file["monogram"]
-        else:
-            monogram = defaultdict()
-
-        if file.__contains__("digram"):
-            digram = file["digram"]
-        else:
-            digram = defaultdict()
-
-        with open(path, encoding='UTF-8') as file:
+def read_document(path: Path, counts: GramCounts) -> None:
+    if path.suffix.lower() == ".txt":
+        with path.open(encoding="utf-8") as file:
             for line in file:
-                words = re.sub(r'[^\x61-\x7A,./;]', '', line.lower()).split()
-
-                for word in words:
-                    for char in word:
-                        if char in monogram:
-                            monogram[char] = monogram.get(char) + 1
-                        else:
-                            monogram[char] = 1
-
-                    for char in range(len(word) - 1):
-                        di = word[char] + word[char+1]
-                        reverse = word[char+1] + word[char]
-                        
-                        if reverse in digram:
-                            digram[reverse] = digram.get(reverse) + 1
-                        elif di in digram:
-                            digram[di] = digram.get(di) + 1
-                        else:
-                            digram[di] = 1
-
-    ##################################################
-    # Sort the dictionaries by value (small -> large)
-         
-    monogram = sort(monogram)
-    digram = sort(digram)
-
-    # Store the data in a json file
-    with open("data.json", "w") as outfile:
-        grams = { 'monogram' : monogram, 'digram' : digram }
-        json.dump(grams, outfile, indent=4 )
+                counts.add_line(line)
+    elif path.suffix.lower() == ".pdf":
+        with path.open("rb") as file:
+            for page in PdfReader(file).pages:
+                counts.add_line(page.extract_text() or "")
+    else:
+        raise ValueError(f"Unsupported document type: {path}")

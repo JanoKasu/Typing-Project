@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore character and bigram patterns as you type.">
+  <title>Keystroke | A live typing experiment</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="page">
+    <header class="site-header">
+      <a class="brand" href="index.html" aria-label="Keystroke home">
+        <span class="brand-icon" aria-hidden="true">k<span>.</span></span>
+        <span>keystroke<span class="brand-dot">.</span></span>
+      </a>
+      <span class="header-note"><span class="live-dot"></span> A LIVE TYPING EXPERIMENT</span>
+    </header>
+
+    <main>
+      <section class="intro" aria-labelledby="page-title">
+        <div>
+          <p class="eyebrow"><span class="eyebrow-line"></span> WORDS, DECODED</p>
+          <h1 id="page-title">Every keystroke<br><em>tells a story.</em></h1>
+          <p class="intro-copy">A little experiment in the patterns hiding in your words. Start typing and watch the connections come to life.</p>
+        </div>
+        <div class="intro-aside" aria-hidden="true">
+          <span class="aside-mark">Aa</span>
+          <span>YOUR WORDS,<br>IN A NEW LIGHT.</span>
+        </div>
+      </section>
+
+      <section class="workspace" aria-label="Live typing analysis">
+        <div class="input-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="section-number">01 / YOUR INPUT</p>
+              <h2>Make your mark<span class="accent">.</span></h2>
+            </div>
+            <span class="status"><span class="live-dot"></span> LIVE</span>
+          </div>
+          <label class="sr-only" for="typing-input">Text to analyze</label>
+          <textarea id="typing-input" placeholder="Start typing anything..." spellcheck="false" aria-describedby="input-help"></textarea>
+          <div class="input-footer">
+            <p id="input-help">Your text stays in your browser.</p>
+            <button id="clear-button" type="button">Clear text <span aria-hidden="true">↗</span></button>
+          </div>
+        </div>
+
+        <div class="metrics" aria-label="Live statistics">
+          <div class="metric">
+            <span class="metric-label">CHARACTERS ANALYZED</span>
+            <strong id="character-count">0</strong>
+            <span class="metric-footnote">Letters &amp; punctuation</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">UNIQUE PAIRS</span>
+            <strong id="pair-count">0</strong>
+            <span class="metric-footnote">Distinct combinations</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">TOP PAIR</span>
+            <strong id="top-pair">—</strong>
+            <span class="metric-footnote" id="top-pair-count">Waiting for input</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="results" aria-label="Typing visualizations">
+        <article class="result-card pairs-card">
+          <div class="result-heading">
+            <div>
+              <p class="section-number">02 / FREQUENCY</p>
+              <h2>Better together<span class="accent">.</span></h2>
+              <p>Character pairs that show up most.</p>
+            </div>
+            <span class="card-symbol" aria-hidden="true">↗</span>
+          </div>
+          <div id="pairs-empty" class="empty-state"><span>✳</span><p>Your most frequent pairs<br>will appear here.</p></div>
+          <ol id="pairs-list" class="pairs-list" aria-label="Most frequent character pairs"></ol>
+          <p class="card-caption">TOP 8 PAIRS <span>PAIR + REVERSE COUNTED TOGETHER</span></p>
+        </article>
+
+        <article class="result-card graph-card">
+          <div class="result-heading">
+            <div>
+              <p class="section-number">03 / CONNECTIONS</p>
+              <h2>Between the lines<span class="accent">.</span></h2>
+              <p>How your characters connect.</p>
+            </div>
+            <span class="card-symbol" aria-hidden="true">✳</span>
+          </div>
+          <div class="graph-wrap">
+            <div id="graph-empty" class="empty-state graph-empty"><span>✳</span><p>Your character network<br>will take shape here.</p></div>
+            <svg id="graph" viewBox="0 0 440 360" role="img" aria-label="Character relationship graph" hidden></svg>
+          </div>
+          <p class="card-caption">CHARACTER NETWORK <span>THICKER LINES = MORE FREQUENT</span></p>
+        </article>
+      </section>
+
+      <section class="explainer">
+        <span class="explainer-icon" aria-hidden="true">i</span>
+        <p><strong>A note on the data.</strong> Letters are lowercased. ASCII letters and <code>, . / ;</code> are counted; other characters are removed before pairs are counted. Pairs can cross spaces, but not new lines. A pair and its reverse count together.</p>
+      </section>
+    </main>
+    <footer><span>KEYSTROKE <span class="accent">/</span> A TYPING EXPERIMENT</span><span>MADE FOR CURIOUS MINDS <span aria-hidden="true">✳</span></span></footer>
+  </div>
+  <noscript><p class="noscript">JavaScript is required for live analysis.</p></noscript>
+</body>
+</html>
