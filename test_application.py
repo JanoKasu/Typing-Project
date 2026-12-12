@@ -14,6 +14,7 @@ from PyPDF2 import PdfWriter
 from GraphVisualization import GraphVisualization
 from LayoutManager import get_data
 from Reader import count_text
+from TrainGutenberg import extract_gutenberg_text, train_model
 
 
 class AnalysisTests(unittest.TestCase):
@@ -55,6 +56,34 @@ class AnalysisTests(unittest.TestCase):
                 writer.write(file)
             counts = get_data(documents, root)
             self.assertEqual(counts.monogram, {})
+
+    def test_gutenberg_text_extraction_omits_license_wrapper(self):
+        download = (
+            "Title: Example Book\n"
+            "License text before the book\n"
+            "*** START OF THE PROJECT GUTENBERG EBOOK EXAMPLE ***\n"
+            "The actual book.\n"
+            "*** END OF THE PROJECT GUTENBERG EBOOK EXAMPLE ***\n"
+            "License text after the book"
+        )
+        self.assertEqual(
+            extract_gutenberg_text(download), ("The actual book.", "Example Book")
+        )
+
+    def test_trained_model_is_a_complete_layout(self):
+        counts = count_text("the quick brown fox jumps over the lazy dog")
+        model = train_model(
+            counts,
+            [{"id": 1, "title": "Example", "url": "https://example.test", "characters": 35}],
+            steps=2,
+            restarts=1,
+            seed=0,
+        )
+        layout = [key for row in model["layout"] for key in row]
+        self.assertEqual(len(model["layout"]), 3)
+        self.assertTrue(all(len(row) == 10 for row in model["layout"]))
+        self.assertEqual(set(layout), set(model["keys"]))
+        self.assertEqual(model["metrics"]["characters"], sum(counts.monogram.values()))
 
 
 class VisualizationTests(unittest.TestCase):

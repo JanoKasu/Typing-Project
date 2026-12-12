@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Explore character and bigram patterns as you type.">
+  <meta name="description" content="Compare your typing patterns with a model trained on classic literature.">
   <title>Keystroke | A live typing experiment</title>
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
@@ -23,7 +23,7 @@
         <div>
           <p class="eyebrow"><span class="eyebrow-line"></span> WORDS, DECODED</p>
           <h1 id="page-title">Every keystroke<br><em>tells a story.</em></h1>
-          <p class="intro-copy">A little experiment in the patterns hiding in your words. Start typing and watch the connections come to life.</p>
+          <p class="intro-copy">Type anything and see which character pairs you reach for, then compare them with a model trained on public-domain books.</p>
         </div>
         <div class="intro-aside" aria-hidden="true">
           <span class="aside-mark">Aa</span>
@@ -31,7 +31,7 @@
         </div>
       </section>
 
-      <section class="workspace" aria-label="Live typing analysis">
+      <section class="workspace" aria-label="Live typing input">
         <div class="input-panel">
           <div class="panel-heading">
             <div>
@@ -41,67 +41,91 @@
             <span class="status"><span class="live-dot"></span> LIVE</span>
           </div>
           <label class="sr-only" for="typing-input">Text to analyze</label>
-          <textarea id="typing-input" placeholder="Start typing anything..." spellcheck="false" aria-describedby="input-help"></textarea>
+          <textarea id="typing-input" placeholder="Start typing anything..." spellcheck="false" autocomplete="off" aria-describedby="input-help"></textarea>
           <div class="input-footer">
-            <p id="input-help">Your text stays in your browser.</p>
-            <button id="clear-button" type="button">Clear text <span aria-hidden="true">↗</span></button>
+            <p id="input-help">Your text stays in your browser and is never stored.</p>
+            <div class="input-actions">
+              <button id="sample-button" type="button">Try sample text</button>
+              <button id="clear-button" type="button">Clear text <span aria-hidden="true">↗</span></button>
+            </div>
           </div>
         </div>
-
-        <div class="metrics" aria-label="Live statistics">
-          <div class="metric">
-            <span class="metric-label">CHARACTERS ANALYZED</span>
-            <strong id="character-count">0</strong>
-            <span class="metric-footnote">Letters &amp; punctuation</span>
+        <div class="match" aria-live="polite">
+          <div class="match-copy">
+            <span class="metric-label">MATCH WITH MODEL</span>
+            <span class="metric-footnote" id="match-note">Type something to compare.</span>
           </div>
-          <div class="metric">
-            <span class="metric-label">UNIQUE PAIRS</span>
-            <strong id="pair-count">0</strong>
-            <span class="metric-footnote">Distinct combinations</span>
-          </div>
-          <div class="metric">
-            <span class="metric-label">TOP PAIR</span>
-            <strong id="top-pair">—</strong>
-            <span class="metric-footnote" id="top-pair-count">Waiting for input</span>
-          </div>
+          <strong id="match-score">—</strong>
+          <div class="match-track" aria-hidden="true"><span id="match-bar"></span></div>
         </div>
       </section>
 
-      <section class="results" aria-label="Typing visualizations">
-        <article class="result-card pairs-card">
-          <div class="result-heading">
-            <div>
-              <p class="section-number">02 / FREQUENCY</p>
-              <h2>Better together<span class="accent">.</span></h2>
-              <p>Character pairs that show up most.</p>
-            </div>
-            <span class="card-symbol" aria-hidden="true">↗</span>
-          </div>
-          <div id="pairs-empty" class="empty-state"><span>✳</span><p>Your most frequent pairs<br>will appear here.</p></div>
-          <ol id="pairs-list" class="pairs-list" aria-label="Most frequent character pairs"></ol>
-          <p class="card-caption">TOP 8 PAIRS <span>PAIR + REVERSE COUNTED TOGETHER</span></p>
-        </article>
+      <section class="compare-heading">
+        <p class="section-number">02 / COMPARE</p>
+        <h2>Your typing, next to the model<span class="accent">.</span></h2>
+        <p>Pairs are shown as a share of all pairs, so a short sentence and a whole novel can be compared fairly. A pair and its reverse count together.</p>
+      </section>
 
-        <article class="result-card graph-card">
-          <div class="result-heading">
+      <section class="results" aria-label="Typing and model comparison">
+        <article class="result-card" id="card-you" aria-labelledby="title-you">
+          <header class="card-header">
             <div>
-              <p class="section-number">03 / CONNECTIONS</p>
-              <h2>Between the lines<span class="accent">.</span></h2>
-              <p>How your characters connect.</p>
+              <p class="section-number" id="title-you">YOUR TYPING</p>
+              <p class="card-sub">Updates as you type</p>
             </div>
-            <span class="card-symbol" aria-hidden="true">✳</span>
-          </div>
+            <span class="tag tag-live"><span class="live-dot"></span> LIVE</span>
+          </header>
+          <dl class="stats">
+            <div><dt>CHARACTERS</dt><dd data-stat="characters">0</dd></div>
+            <div><dt>UNIQUE PAIRS</dt><dd data-stat="pairs">0</dd></div>
+            <div><dt>TOP PAIR</dt><dd data-stat="top">—</dd></div>
+          </dl>
+          <h3>Most frequent pairs</h3>
+          <div class="empty-state" data-role="pairs-empty"><span>✳</span><p>Your most frequent pairs<br>will appear here.</p></div>
+          <ol class="pairs-list" data-role="pairs" aria-label="Your most frequent character pairs"></ol>
+          <h3>Character connections</h3>
           <div class="graph-wrap">
-            <div id="graph-empty" class="empty-state graph-empty"><span>✳</span><p>Your character network<br>will take shape here.</p></div>
-            <svg id="graph" viewBox="0 0 440 360" role="img" aria-label="Character relationship graph" hidden></svg>
+            <div class="empty-state graph-empty" data-role="graph-empty"><span>✳</span><p>Your character network<br>will take shape here.</p></div>
+            <svg viewBox="0 0 440 360" role="img" aria-label="Your character relationship graph" data-role="graph" hidden></svg>
           </div>
-          <p class="card-caption">CHARACTER NETWORK <span>THICKER LINES = MORE FREQUENT</span></p>
+          <h3>Keyboard built for you</h3>
+          <div id="layout-empty" class="empty-state"><span>✳</span><p>Your optimized keyboard<br>will appear here.</p></div>
+          <div id="layout-grid" class="layout-grid" role="img" aria-label="Optimized keyboard layout" hidden></div>
+          <p class="card-footnote">Optimized for what you typed with gradient descent.</p>
+        </article>
+
+        <article class="result-card model-card" id="card-model" aria-labelledby="title-model">
+          <header class="card-header">
+            <div>
+              <p class="section-number" id="title-model">TRAINED MODEL</p>
+              <p class="card-sub" id="gutenberg-summary">Loading the model trained on Project Gutenberg books.</p>
+            </div>
+            <span class="tag" id="gutenberg-status"><span class="live-dot"></span> LOADING</span>
+          </header>
+          <dl class="stats">
+            <div><dt>CHARACTERS</dt><dd data-stat="characters">0</dd></div>
+            <div><dt>UNIQUE PAIRS</dt><dd data-stat="pairs">0</dd></div>
+            <div><dt>TOP PAIR</dt><dd data-stat="top">—</dd></div>
+          </dl>
+          <h3>Most frequent pairs</h3>
+          <div class="empty-state" data-role="pairs-empty"><span>✳</span><p>Loading model data…</p></div>
+          <ol class="pairs-list" data-role="pairs" aria-label="Trained model's most frequent character pairs"></ol>
+          <h3>Character connections</h3>
+          <div class="graph-wrap">
+            <div class="empty-state graph-empty" data-role="graph-empty"><span>✳</span><p>Loading model data…</p></div>
+            <svg viewBox="0 0 440 360" role="img" aria-label="Trained model character relationship graph" data-role="graph" hidden></svg>
+          </div>
+          <h3>Keyboard trained on the books</h3>
+          <div id="gutenberg-empty" class="empty-state"><span>✳</span><p>Loading the saved<br>Project Gutenberg model.</p></div>
+          <div id="gutenberg-grid" class="layout-grid" role="img" aria-label="Keyboard layout trained on Project Gutenberg books" hidden></div>
+          <p class="card-footnote" id="gutenberg-caption">Trained offline.</p>
         </article>
       </section>
+      <p class="card-caption graph-note">GRAPHS SHOW THE 60 STRONGEST CONNECTIONS <span>THICKER, BRIGHTER LINES = MORE FREQUENT</span></p>
 
       <section class="explainer">
         <span class="explainer-icon" aria-hidden="true">i</span>
-        <p><strong>A note on the data.</strong> Letters are lowercased. ASCII letters and <code>, . / ;</code> are counted; other characters are removed before pairs are counted. Pairs can cross spaces, but not new lines. A pair and its reverse count together.</p>
+        <p><strong>A note on the data.</strong> Letters are lowercased. ASCII letters and <code>, . / ;</code> are counted; other characters are removed before pairs are counted. Pairs can cross spaces, but not new lines. The match score is the cosine similarity between the two pair-frequency distributions. The model was trained offline on public-domain Project Gutenberg books by <code>TrainGutenberg.py</code> and is loaded from <code>model.json</code>.</p>
       </section>
     </main>
     <footer><span>KEYSTROKE <span class="accent">/</span> A TYPING EXPERIMENT</span><span>MADE FOR CURIOUS MINDS <span aria-hidden="true">✳</span></span></footer>
