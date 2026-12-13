@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from Reader import GramCounts, read_document
+from typing_project.reader import GramCounts, read_document
 
 
 def build_graph(counts: GramCounts) -> dict[str, list[list[str | int]]]:

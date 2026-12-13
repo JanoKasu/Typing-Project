@@ -11,10 +11,10 @@ os.environ["SDL_AUDIODRIVER"] = "dummy"
 import pygame
 from PyPDF2 import PdfWriter
 
-from GraphVisualization import GraphVisualization
-from LayoutManager import get_data
-from Reader import count_text
-from TrainGutenberg import extract_gutenberg_text, train_model
+from typing_project.graph_visualization import GraphVisualization
+from typing_project.layout_manager import get_data
+from typing_project.reader import count_text
+from typing_project.training import extract_gutenberg_text, train_model
 
 
 class AnalysisTests(unittest.TestCase):

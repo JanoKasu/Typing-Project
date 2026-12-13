@@ -1,9 +1,13 @@
 import copy
 import json
 import math
+from pathlib import Path
 from threading import Thread
 import time
 from alive_progress import alive_bar
+
+DATA_PATH = Path(__file__).resolve().parents[1] / "data" / "generated" / "data.json"
+
 
 def get_used(matrix):
 	used = []
@@ -15,7 +19,7 @@ def get_used(matrix):
 
 
 def get_value(matrix):
-	digrams = json.loads(open('data.json', 'r').read())["digram"]
+	digrams = json.loads(DATA_PATH.read_text(encoding="utf-8"))["digram"]
 	
 	sum = 0
 	for column in range(len(matrix[0])):
@@ -44,7 +48,7 @@ def backtrack(bestMatrix, matrix, pos):
 	
 	i = pos // 10
 	j = pos % 10
-	file = json.loads(open('data.json', 'r').read())["monogram"]
+	file = json.loads(DATA_PATH.read_text(encoding="utf-8"))["monogram"]
 	new_matrix = copy.deepcopy(matrix)
 	used = get_used(matrix)
 
@@ -63,7 +67,7 @@ stopThreads = False
 condition = True
 zeroes = [[0 for x in range(w)] for y in range(h)]
 bestMatrix = copy.deepcopy(zeroes)
-monograms = json.loads(open('data.json', 'r').read())["monogram"]
+monograms = json.loads(DATA_PATH.read_text(encoding="utf-8"))["monogram"]
 print()
 try:
 	with alive_bar(math.factorial(30)) as bar:

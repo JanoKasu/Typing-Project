@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Compare your typing patterns with a model trained on classic literature.">
   <title>Keystroke | A live typing experiment</title>
-  <link rel="stylesheet" href="styles.css">
-  <script src="app.js" defer></script>
+  <link rel="stylesheet" href="assets/styles.css">
+  <script src="assets/app.js" defer></script>
 </head>
 <body>
   <div class="page">
@@ -125,7 +125,7 @@
 
       <section class="explainer">
         <span class="explainer-icon" aria-hidden="true">i</span>
-        <p><strong>A note on the data.</strong> Letters are lowercased. ASCII letters and <code>, . / ;</code> are counted; other characters are removed before pairs are counted. Pairs can cross spaces, but not new lines. The match score is the cosine similarity between the two pair-frequency distributions. The model was trained offline on public-domain Project Gutenberg books by <code>TrainGutenberg.py</code> and is loaded from <code>model.json</code>.</p>
+        <p><strong>A note on the data.</strong> Letters are lowercased. ASCII letters and <code>, . / ;</code> are counted; other characters are removed before pairs are counted. Pairs can cross spaces, but not new lines. The match score is the cosine similarity between the two pair-frequency distributions. The model was trained offline on public-domain Project Gutenberg books by <code>TrainGutenberg.py</code> and is loaded from <code>data/model.json</code>.</p>
       </section>
     </main>
     <footer><span>KEYSTROKE <span class="accent">/</span> A TYPING EXPERIMENT</span><span>MADE FOR CURIOUS MINDS <span aria-hidden="true">✳</span></span></footer>

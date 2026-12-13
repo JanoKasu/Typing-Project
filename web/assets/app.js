@@ -206,6 +206,7 @@ function renderLayoutGrid(grid, slots, usedKeys) {
     const cell = document.createElement("span");
     cell.className = usedKeys.has(key) ? "layout-key used" : "layout-key";
     cell.textContent = key;
+    cell.style.setProperty("--delay", `${slot * 12}ms`);
     grid.append(cell);
   });
   grid.setAttribute("aria-label", `Optimized layout: ${[0, 1, 2].map((row) => slots.slice(row * LAYOUT_COLS, (row + 1) * LAYOUT_COLS).join(" ")).join(", ")}`);
@@ -240,8 +241,8 @@ function validateModel(model) {
 
 async function loadGutenbergModel() {
   try {
-    const response = await fetch("model.json", { cache: "no-store" });
-    if (!response.ok) throw new Error(`Could not load model.json (${response.status}).`);
+    const response = await fetch("data/model.json", { cache: "no-store" });
+    if (!response.ok) throw new Error(`Could not load data/model.json (${response.status}).`);
     const saved = await response.json();
     const slots = validateModel(saved);
     const bookCount = saved.corpus?.books?.length;
@@ -308,9 +309,10 @@ function renderCard(card, { monograms, digrams }, name) {
   const list = part("pairs");
   list.replaceChildren();
   part("pairs-empty").hidden = pairs.length > 0;
-  for (const [pair, count] of pairs.slice(0, TOP_PAIRS)) {
+  for (const [index, [pair, count]] of pairs.slice(0, TOP_PAIRS).entries()) {
     const share = (count / totalPairs) * 100;
     const row = document.createElement("li");
+    row.style.setProperty("--delay", `${index * 35}ms`);
     const label = document.createElement("span");
     label.className = "pair-label";
     label.textContent = pair;
@@ -343,7 +345,7 @@ function renderCard(card, { monograms, digrams }, name) {
     return [node, [220 + 145 * Math.cos(angle), 180 + 145 * Math.sin(angle)]];
   }));
   const maxWeight = edges.length ? edges[0][1] : 1;
-  for (const [pair, weight] of [...edges].reverse()) {
+  for (const [index, [pair, weight]] of [...edges].reverse().entries()) {
     const [x1, y1] = positions.get(pair[0]);
     const [x2, y2] = positions.get(pair[1]);
     const strength = weight / maxWeight;
@@ -351,12 +353,14 @@ function renderCard(card, { monograms, digrams }, name) {
       x1, y1, x2, y2,
       "stroke-width": 0.8 + 4 * strength,
       "stroke-opacity": 0.2 + 0.7 * strength,
+      pathLength: 1,
       class: "graph-edge",
+      style: `--delay: ${Math.min(index * 8, 280)}ms`,
     }));
   }
-  for (const node of nodes) {
+  for (const [index, node] of nodes.entries()) {
     const [cx, cy] = positions.get(node);
-    const group = svgElement("g", {});
+    const group = svgElement("g", { style: `--delay: ${120 + index * 10}ms` });
     group.append(svgElement("circle", { cx, cy, r: 12, class: "graph-node" }));
     const text = svgElement("text", { x: cx, y: cy, "text-anchor": "middle", "dominant-baseline": "central", class: "graph-label" });
     text.textContent = node;
@@ -376,6 +380,10 @@ function updateMatch(you) {
   matchScore.textContent = percent === null ? "—" : `${percent}%`;
   matchBar.style.width = `${percent || 0}%`;
   matchNote.textContent = note;
+  if (percent !== null) {
+    matchScore.classList.remove("score-pop");
+    requestAnimationFrame(() => matchScore.classList.add("score-pop"));
+  }
 }
 
 function renderGraph(monograms, pairs) {
@@ -409,11 +417,15 @@ function renderGraph(monograms, pairs) {
 }
 
 let layoutTimer;
+let typingTimer;
 
 function update() {
   const { monograms, digrams } = countText(input.value);
   renderCard(youCard, { monograms, digrams }, "Your");
   updateMatch({ monograms, digrams });
+  document.body.classList.add("is-typing");
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(() => document.body.classList.remove("is-typing"), 350);
   clearTimeout(layoutTimer);
   if (digrams.size) layoutTimer = setTimeout(() => renderLayout(monograms, digrams), 250);
   else renderLayout(monograms, digrams);

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pygame
 
-from Reader import GramCounts, count_text
+from typing_project.reader import GramCounts, count_text
 
 BACKGROUND = (21, 26, 38)
 PANEL = (31, 39, 55)
