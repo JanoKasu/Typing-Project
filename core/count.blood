@@ -49,7 +49,7 @@ pub fn Counts.pair(c: Counts, a: u64, b: u64) -> u64 {
     if a == b { forward } else { forward + c.pairs[b * KEY_COUNT + a] }
 }
 
-/// Bytes in the line break starting at `i`, or 0. Covers the breaks Python's `splitlines` uses.
+/// Bytes in the line break starting at `i`, or 0. Covers ASCII and Unicode line breaks.
 priv fn line_break_len(text: str, i: u64) -> u64 {
     let c = text.byte(i)
     if (c >= 0x0a && c <= 0x0d) || (c >= 0x1c && c <= 0x1e) { return 1 }
