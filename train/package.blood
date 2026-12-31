@@ -1,0 +1,9 @@
+/// Downloads the books and trains the saved model.
+Package {
+    name: "train"
+    src: "."
+    entry: "train.main"
+    caps: [.Fs, .Stdio, .Env, .Process]
+    test_caps: []
+    deps: [Dep { name: "keystroke" }]
+}

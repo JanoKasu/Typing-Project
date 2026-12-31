@@ -1,0 +1,5 @@
+/// Keystroke: a typing-pattern explorer written in Blood.
+Workspace {
+    toolchain: "0.0.28"
+    members: ["core", "app", "site", "train"]
+}

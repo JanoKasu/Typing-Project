@@ -1,0 +1,32 @@
+namespace keystroke
+
+priv fn is_layout(slots: Vec<u64>) -> bool {
+    let seen: Vec<bool> = Vec.filled(KEY_COUNT, false)
+    for s in slots {
+        if seen[s] { return false }
+        seen[s] = true
+    }
+    slots.len() == KEY_COUNT
+}
+
+test "travel favours alternating hands over one finger" {
+    // QWERTY slots: r 3, t 4, f 13, j 16.
+    assert travel_cost(13, 16) == 0.1
+    assert travel_cost(3, 4) == 3.0
+    assert travel_cost(4, 3) == 3.0
+    assert slot_effort(13) == 0.1
+    assert slot_effort(29) == 2.5
+}
+
+test "solving places every key once and beats QWERTY" {
+    let p = Problem.new(count_text("the quick brown fox jumps over the lazy dog"))
+    let slots = p.solve(steps: 20, restarts: 1)
+    assert is_layout(slots)
+    assert is_layout(qwerty_slots())
+    assert p.cost(slots) < p.cost(qwerty_slots())
+}
+
+test "the same seed gives the same layout" {
+    let p = Problem.new(count_text("pack my box with five dozen liquor jugs"))
+    assert p.solve(steps: 10, restarts: 1) == p.solve(steps: 10, restarts: 1)
+}

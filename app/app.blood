@@ -1,0 +1,100 @@
+/// State and events for the interactive page.
+namespace app
+
+pub const SAMPLE: str = "It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife."
+
+/// The saved model, passed in from the static page.
+@derive(Eq, Show, Default, web.Wire)
+pub struct Props {
+    pub chars: Vec<u64>
+    pub pairs: Vec<u64>
+    pub slots: Vec<u64>
+    pub books: u64
+    /// Percent lower cost than QWERTY.
+    pub improvement: u64
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct State {
+    pub text: str
+    pub chars: Vec<u64>
+    pub pairs: Vec<u64>
+    /// The layout for `text`, empty until it has been solved.
+    pub slots: Vec<u64>
+    /// Counts edits, so each one restarts the wait before solving.
+    pub edits: u64
+    pub waiting: bool
+    pub model: Props
+}
+
+@derive(Eq, Show)
+pub enum Msg {
+    Typed(str)
+    Sample
+    Clear
+    Solve
+}
+
+pub fn State.counts(s: State) -> keystroke.Counts {
+    keystroke.Counts { chars: s.chars.clone(), pairs: s.pairs.clone() }
+}
+
+pub fn Props.counts(p: Props) -> keystroke.Counts {
+    keystroke.Counts { chars: p.chars.clone(), pairs: p.pairs.clone() }
+}
+
+pub fn init(move p: Props) -> State {
+    let empty = keystroke.Counts.new()
+    State {
+        text: "",
+        chars: empty.chars.clone(),
+        pairs: empty.pairs.clone(),
+        slots: [],
+        edits: 0,
+        waiting: false,
+        model: move p,
+    }
+}
+
+priv fn State.set_text(mut s: State, move text: str) {
+    let counts = keystroke.count_text(text)
+    let has_pairs = counts.total_pairs() > 0
+    s.text = move text
+    s.chars = counts.chars.clone()
+    s.pairs = counts.pairs.clone()
+    s.edits += 1
+    s.waiting = has_pairs
+    if !has_pairs { s.slots = [] }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
+    match move msg {
+        .Typed(text) => s.set_text(move text),
+        .Sample => {
+            s.set_text(SAMPLE.clone())
+            cmds.focus(web.Id.root().child("text"))
+        }
+        .Clear => {
+            s.set_text("")
+            cmds.focus(web.Id.root().child("text"))
+        }
+        .Solve => {
+            s.waiting = false
+            s.slots = keystroke.Problem.new(s.counts()).solve()
+        }
+    }
+}
+
+/// Solving takes a moment, so wait for a pause in typing.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    if s.waiting { sub.after("solve-${s.edits}", std.time.millis(250), .Solve) }
+}
+
+pub fn app() -> web.App<State, Msg, Props> {
+    web.App.from("keystroke", init, draw, on).listen(listen)
+}
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 {
+    web.host.dispatch(app(), op, h, arg, input, mut out)
+}

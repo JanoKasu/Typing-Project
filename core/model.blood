@@ -1,0 +1,142 @@
+/// The saved model: counts from public-domain books and the layout trained on them.
+namespace keystroke
+
+@derive(std.Json, Eq, Show)
+pub struct Book {
+    pub id: u64
+    pub title: str
+    pub url: str
+    pub characters: u64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Corpus {
+    pub source: str
+    pub books: Vec<Book>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Metrics {
+    @std.Json(rename_all: "camelCase") pub optimized_cost: f64
+    pub qwerty_cost: f64
+    pub improvement: f64
+    pub characters: u64
+    pub unique_digrams: u64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Training {
+    pub algorithm: str
+    pub steps: u64
+    pub restarts: u64
+    pub seed: u64
+}
+
+/// Counts by name. `th` and `ht` may both be listed; readers add them together.
+@derive(std.Json, Eq, Show)
+pub struct Frequencies {
+    pub monogram: Map<str, u64>
+    pub digram: Map<str, u64>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Model {
+    @std.Json(rename_all: "camelCase") pub schema_version: u64
+    pub r#type: str
+    pub keys: str
+    pub layout: Vec<Vec<str>>
+    pub metrics: Metrics
+    pub training: Training
+    pub corpus: Corpus
+    pub frequencies: Frequencies
+}
+
+/// Why a saved model cannot be used.
+@derive(Eq, Show)
+pub struct BadModel { pub reason: str }
+
+priv fn name_index(name: str) -> u64 fails { BadModel } {
+    if name.len() == 1 {
+        if key_index(name.byte(0)) is .Some(i) { return i }
+    }
+    fail BadModel { reason: "unknown key '${name}'" }
+}
+
+pub fn Model.counts(m: Model) -> Counts fails { BadModel } {
+    let c = Counts.new()
+    for name in m.frequencies.monogram.keys_view() {
+        c.chars[name_index(name)?] += m.frequencies.monogram.lookup(name) ?? 0
+    }
+    for name in m.frequencies.digram.keys_view() {
+        if name.len() != 2 { fail BadModel { reason: "'${name}' is not a pair" } }
+        let a = name_index(name[0..1])?
+        let b = name_index(name[1..2])?
+        c.add_pair(a, b, m.frequencies.digram.lookup(name) ?? 0)
+    }
+    c
+}
+
+/// The slot of each key, checking that the layout holds every key exactly once.
+pub fn Model.slots(m: Model) -> Vec<u64> fails { BadModel } {
+    let slots: Vec<u64> = Vec.filled(KEY_COUNT, KEY_COUNT)
+    if m.layout.len() != ROWS { fail BadModel { reason: "the layout needs ${ROWS} rows" } }
+    for r in 0..ROWS {
+        if m.layout[r].len() != COLS { fail BadModel { reason: "row ${r} needs ${COLS} keys" } }
+        for col in 0..COLS {
+            let key = name_index(m.layout[r][col])?
+            if slots[key] != KEY_COUNT { fail BadModel { reason: "'${key_name(key)}' appears twice" } }
+            slots[key] = r * COLS + col
+        }
+    }
+    slots
+}
+
+/// Solves for `counts` and packages the result.
+pub fn train(counts: Counts, move books: Vec<Book>, o: Search) -> Model {
+    let problem = Problem.new(counts)
+    let slots = problem.solve(o)
+    let optimized_cost = problem.cost(slots)
+    let qwerty_cost = problem.cost(qwerty_slots())
+
+    let layout: Vec<Vec<str>> = []
+    let keys = keys_by_slot(slots)
+    for r in 0..ROWS {
+        let row: Vec<str> = []
+        for col in 0..COLS { row.push(key_name(keys[r * COLS + col])) }
+        layout.push(move row)
+    }
+
+    let monogram: Map<str, u64> = Map.new()
+    for i in 0..KEY_COUNT {
+        if counts.chars[i] > 0 { monogram.insert(key_name(i), counts.chars[i]) }
+    }
+    let digram: Map<str, u64> = Map.new()
+    for a in 0..KEY_COUNT {
+        for b in 0..KEY_COUNT {
+            let n = counts.pairs[a * KEY_COUNT + b]
+            if n > 0 { digram.insert("${key_name(a)}${key_name(b)}", n) }
+        }
+    }
+
+    Model {
+        schema_version: 1,
+        r#type: "keyboard-layout",
+        keys: KEYS,
+        layout: move layout,
+        metrics: Metrics {
+            optimized_cost,
+            qwerty_cost,
+            improvement: 1.0 - optimized_cost / qwerty_cost,
+            characters: counts.total_chars(),
+            unique_digrams: counts.ranked().len(),
+        },
+        training: Training {
+            algorithm: "relaxed-gradient-descent",
+            steps: o.steps,
+            restarts: o.restarts,
+            seed: o.seed,
+        },
+        corpus: Corpus { source: "Project Gutenberg", books: move books },
+        frequencies: Frequencies { monogram: move monogram, digram: move digram },
+    }
+}

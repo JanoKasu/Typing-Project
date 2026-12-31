@@ -1,0 +1,149 @@
+/// Writes the finished site to `target/site`.
+///
+///     blood run site.main                      for serving at /
+///     blood run site.main -- /Typing-Project   for serving under a path, as GitHub Pages does
+namespace site
+
+const OUT_DIR: str = "target/site"
+const WASM_PATH: str = "target/keystroke.wasm"
+const ORIGIN: str = "https://janokasu.github.io"
+const FAVICON: str = """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#111512" stroke="#c6ed91" stroke-width="2"/><text x="16" y="22" text-anchor="middle" font-family="Georgia, serif" font-size="19" fill="#c6ed91">k</text></svg>
+    """
+
+priv fn props(m: keystroke.Model) -> app.Props fails { keystroke.BadModel } {
+    let counts = m.counts()?
+    app.Props {
+        chars: counts.chars.clone(),
+        pairs: counts.pairs.clone(),
+        slots: m.slots()?,
+        books: m.corpus.books.len(),
+        improvement: (m.metrics.improvement * 100.0 + 0.5).to_u64(),
+    }
+}
+
+priv fn draw_header(home: str, mut v: web.View<()>) {
+    v.header(class: "site-header") { v =>
+        v.link(home, class: "brand", label: "Keystroke home") { v =>
+            v.span(class: "brand-icon", decorative: true) { v =>
+                v.text("k")
+                v.span { v => v.text(".") }
+            }
+            v.span { v =>
+                v.text("keystroke")
+                v.cls_text("span", "brand-dot", ".")
+            }
+        }
+        v.span(class: "header-note") { v =>
+            v.span(class: "live-dot") { v => v.text("") }
+            v.text(" A LIVE TYPING EXPERIMENT")
+        }
+    }
+}
+
+priv fn draw_intro(mut v: web.View<()>) {
+    v.section(class: "intro") { v =>
+        v.div { v =>
+            v.p(class: "eyebrow") { v =>
+                v.span(class: "eyebrow-line") { v => v.text("") }
+                v.text(" WORDS, DECODED")
+            }
+            v.h1 { v =>
+                v.text("Every keystroke")
+                v.br()
+                v.em { v => v.text("tells a story.") }
+            }
+            v.p(class: "intro-copy") { v => v.text("Type anything and see which character pairs you reach for, then compare them with a model trained on public-domain books.") }
+        }
+        v.div(class: "intro-aside", decorative: true) { v =>
+            v.cls_text("span", "aside-mark", "Aa")
+            v.span { v =>
+                v.text("YOUR WORDS,")
+                v.br()
+                v.text("IN A NEW LIGHT.")
+            }
+        }
+    }
+}
+
+priv fn draw_notes(mut v: web.View<()>) {
+    v.p(class: "card-caption graph-note") { v =>
+        v.text("GRAPHS SHOW THE 60 STRONGEST CONNECTIONS ")
+        v.span { v => v.text("THICKER, BRIGHTER LINES = MORE FREQUENT") }
+    }
+    v.section(class: "explainer") { v =>
+        v.span(class: "explainer-icon", decorative: true) { v => v.text("i") }
+        v.p { v =>
+            v.strong { v => v.text("A note on the data.") }
+            v.text(" Letters are lowercased. ASCII letters and ")
+            v.code { v => v.text(", . / ;") }
+            v.text(" are counted; other characters are removed before pairs are counted. Pairs can cross spaces, but not new lines. The match score is the cosine similarity between the two pair-frequency distributions. The model was trained offline on public-domain Project Gutenberg books. Keystroke is written in Blood, from the training to this page.")
+        }
+    }
+}
+
+priv fn draw_footer(mut v: web.View<()>) {
+    v.footer { v =>
+        v.span { v =>
+            v.text("KEYSTROKE ")
+            v.cls_text("span", "accent", "/")
+            v.text(" A TYPING EXPERIMENT")
+        }
+        v.span { v => v.text("MADE FOR CURIOUS MINDS ✳") }
+    }
+}
+
+priv fn build(base_path: str) needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, keystroke.BadModel }
+{
+    let model = std.json.decode<keystroke.Model>(std.sys.Fs.read_text("data/model.json")?)?
+    let out = web.build.Site.new(OUT_DIR)
+    out.clean = true
+    out.prune = false
+    out.origin = ORIGIN
+    out.base_path = base_path.clone()
+    out.emit_cf_headers = false
+    out.emit_manifest = false
+    let css = out.add_asset("styles.css", "site/styles.css")?
+    let wasm = out.add_asset("keystroke.wasm", WASM_PATH)?
+    let icon = out.add_asset_bytes("favicon.svg", std.bytes.of_str(FAVICON))
+    let home = out.url("/")
+    let head = web.Head {
+        title: "Keystroke | A live typing experiment",
+        description: "Compare your typing patterns with a model trained on classic literature.",
+        canonical: out.canonical("/"),
+        icons: web.Icons { svg: icon },
+        color_scheme: "dark",
+        theme_color: "#111512",
+        styles: [css.clone()],
+        preload: wasm,
+    }
+    let saved = props(model)?
+    out.add_page("/", head) { v =>
+        v.div(class: "page") { v =>
+            draw_header(home, mut v)
+            v.main { v =>
+                draw_intro(mut v)
+                v.mount(app.app().with(saved.clone()), src: wasm, build_id: "1", boot: .Eager)
+                draw_notes(mut v)
+            }
+            draw_footer(mut v)
+        }
+    }
+    let report = out.build()?
+    std.sys.Stdio.write_out(report.format_table())?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let args = std.os.args()
+            build(if args.is_empty() { "" } else { args[0] })?
+            0
+        } catch {
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("Could not use ${path}: ${kind}"); 1 }
+            keystroke.BadModel { reason } => { std.sys.Stdio.eprintln("The saved model is damaged: ${reason}"); 1 }
+            std.Malformed { .. } | std.json.Bad { .. } => { std.sys.Stdio.eprintln("The saved model is not valid JSON"); 1 }
+        }
+    }
+}
