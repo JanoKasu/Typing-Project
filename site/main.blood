@@ -53,7 +53,7 @@ priv fn draw_intro(mut v: web.View<()>) {
                 v.br()
                 v.em { v => v.text("tells a story.") }
             }
-            v.p(class: "intro-copy") { v => v.text("Type anything and see which character pairs you reach for, then compare them with a model trained on public-domain books.") }
+            v.p(class: "intro-copy") { v => v.text("Type anything and see which character pairs you reach for, then compare them with the patterns in five classic books.") }
         }
         v.div(class: "intro-aside", decorative: true) { v =>
             v.cls_text("span", "aside-mark", "Aa")
@@ -67,17 +67,13 @@ priv fn draw_intro(mut v: web.View<()>) {
 }
 
 priv fn draw_notes(mut v: web.View<()>) {
-    v.p(class: "card-caption graph-note") { v =>
-        v.text("GRAPHS SHOW THE 60 STRONGEST CONNECTIONS ")
-        v.span { v => v.text("THICKER, BRIGHTER LINES = MORE FREQUENT") }
-    }
     v.section(class: "explainer") { v =>
         v.span(class: "explainer-icon", decorative: true) { v => v.text("i") }
         v.p { v =>
             v.strong { v => v.text("A note on the data.") }
-            v.text(" Letters are lowercased. ASCII letters and ")
+            v.text(" Capital and small letters count as the same. Only the letters a to z and ")
             v.code { v => v.text(", . / ;") }
-            v.text(" are counted; other characters are removed before pairs are counted. Pairs can cross spaces, but not new lines. The match score is the cosine similarity between the two pair-frequency distributions. The model was trained offline on public-domain Project Gutenberg books. Keystroke is written in Blood, from the training to this page.")
+            v.text(" are counted. Anything else is skipped, so pairs can cross spaces but not new lines. The networks show the 60 most frequent pairs. The match score is the cosine similarity between the two sets of pair counts. The keyboards come from gradient descent on an estimate of finger travel; they are for exploring, not advice to switch. The books are from Project Gutenberg. Keystroke is written in Blood, from the training to this page.")
         }
     }
 }
