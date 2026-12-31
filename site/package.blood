@@ -1,0 +1,14 @@
+/// Builds the static site around the interactive page.
+Package {
+    name: "site"
+    src: "."
+    entry: "site.main"
+    caps: [.Fs, .Stdio, .Env]
+    test_caps: []
+    deps: [
+        Dep { name: "keystroke" }
+        Dep { name: "app" }
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa", path: "pkg/web" } }
+        Dep { name: "web.build", caps: [.Fs, .Stdio], source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa", path: "pkg/web/build" } }
+    ]
+}

@@ -1,0 +1,34 @@
+namespace keystroke
+
+test "reversed pairs share a count and lines break pairs" {
+    let c = count_text("Ab ba!\nA c")
+    assert c.total_chars() == 6
+    assert c.chars[0] == 3
+    assert c.pair(0, 1) == 2
+    assert c.pair(1, 0) == 2
+    assert c.pair(1, 1) == 1
+    assert c.pair(0, 2) == 1
+    assert c.ranked().len() == 3
+    assert c.total_pairs() == 4
+}
+
+test "every line break style separates pairs" {
+    for gap in ["\n", "\r\n", "\r", "\u{0b}", "\u{1c}", "\u{85}", "\u{2028}", "\u{2029}"] {
+        assert count_text("a${gap}b").total_pairs() == 0
+    }
+    assert count_text("a – é b").pair(0, 1) == 1
+}
+
+test "a pair and its reverse score the same" {
+    let model = count_text("the hat then")
+    let forward = similarity(count_text("he"), model)
+    assert forward > 0.0
+    assert forward == similarity(count_text("eh"), model)
+    assert similarity(model, model) > 0.999999
+    assert similarity(Counts.new(), model) == 0.0
+}
+
+test "a pair is named in its more common order" {
+    let top = count_text("the then he eh")
+    assert top.ranked()[0] == Pair { a: 7, b: 4, count: 4 }
+}

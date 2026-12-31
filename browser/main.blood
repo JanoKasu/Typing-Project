@@ -1,0 +1,129 @@
+/// Checks the built site the way a visitor uses it, served under a path as GitHub Pages does.
+///
+///     blood run site.main -- /Typing-Project
+///     blood build serve.main -o target/serve
+///     blood run browser.main
+///
+/// Uses Chrome or Chromium. Set CHROMIUM_PATH if it is not found.
+namespace browser
+
+const BASE: str = "/Typing-Project"
+const PORT: u64 = 8017
+const YOU: str = "#card-you"
+const TEXT_VALUE: str = "document.querySelector('textarea').value"
+const FOCUS_TAG: str = "document.activeElement.tagName"
+
+priv fn check(mut p: Page)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls }
+    fails { http.WsConnError, std.json.Bad, Failed }
+{
+    // The trained model is part of the page.
+    p.expect_count("#card-model .layout-key", 30)?
+    p.expect_count("#card-model .pairs-list li", 8)?
+    p.expect_count("#card-model circle", 30)?
+    p.expect_count("#card-model line", 60)?
+    p.expect_text("#match-score", "—")?
+
+    // Pasted text is counted, and lines break pairs.
+    p.click("textarea")?
+    p.insert("Ab ba!\nA c")?
+    p.expect_text("${YOU} dd", "6|3|ab")?
+    p.expect_count("${YOU} .pairs-list li", 3)?
+    p.expect_count("${YOU} circle", 3)?
+    p.expect_count("${YOU} line", 2)?
+    p.expect_count("${YOU} .layout-key", 30)?
+    p.expect("different keys", "new Set([...document.querySelectorAll('${YOU} .layout-key')].map(e => e.textContent)).size", "30")?
+
+    // The buttons work and return to the text box.
+    p.click(".input-actions button:last-child")?
+    p.expect("cleared text", TEXT_VALUE, "")?
+    p.expect("focus after clearing", FOCUS_TAG, "TEXTAREA")?
+    p.expect_text("#match-score", "—")?
+    p.expect_count("${YOU} .layout-key", 0)?
+    p.click(".input-actions button:first-child")?
+    p.expect_text("${YOU} dd", "95|68|in")?
+    p.expect("focus after the sample", FOCUS_TAG, "TEXTAREA")?
+    p.click(".input-actions button:last-child")?
+    p.expect("cleared text", TEXT_VALUE, "")?
+
+    // A pair and its reverse score the same.
+    p.type_keys("he")?
+    p.expect_text("${YOU} dd", "2|1|he")?
+    let forward = p.read("document.querySelector('#match-score').textContent")?
+    if forward == "0%" { fail Failed { reason: "'he' does not match the model" } }
+    p.click(".input-actions button:last-child")?
+    p.expect("cleared text", TEXT_VALUE, "")?
+    p.type_keys("eh")?
+    p.expect_text("${YOU} dd", "2|1|eh")?
+    p.expect_text("#match-score", forward)?
+
+    // Fast typing keeps every letter, and nothing is stored.
+    p.type_keys(" the quick brown fox")?
+    p.expect("typed text", TEXT_VALUE, "eh the quick brown fox")?
+    p.expect_count("${YOU} .layout-key", 30)?
+    p.expect("stored items", "localStorage.length + sessionStorage.length", "0")?
+
+    if !p.problems.is_empty() { fail Failed { reason: std.text.join(p.problems, "\n") } }
+}
+
+/// Starts the browser and returns its DevTools address, which it prints on startup.
+priv fn start(program: str, profile: str) -> (std.sys.IoChild, str)
+    needs { std.sys.Process } fails { std.sys.IoError, Failed }
+{
+    let cmd = std.sys.command(program)
+    cmd.args = ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--remote-debugging-port=0", "--user-data-dir=${profile}", "about:blank"]
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    let output = std.bytes.Bytes.new()
+    for _ in 0..200 {
+        let _ = try { child.read_stderr_within(mut output, 100000000)? } catch { std.sys.IoError { .. } => 0 }
+        let text = std.text.from_utf8_lossy(output.view_of())
+        for line in text.lines() {
+            if line.starts_with("DevTools listening on ") && text.contains("${line}\n") {
+                return (move child, line[22..line.len()].trim())
+            }
+        }
+    }
+    child.abort()
+    fail Failed { reason: "the browser did not start" }
+}
+
+priv fn find_browser() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, Failed } {
+    if std.sys.Env.var("CHROMIUM_PATH") is .Some(path) { return path }
+    for path in [
+        "/usr/bin/google-chrome",
+        "/usr/bin/chromium",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    ] {
+        if std.sys.Fs.exists(path)? { return path.clone() }
+    }
+    fail Failed { reason: "Chrome was not found. Set CHROMIUM_PATH to its program file." }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, tls.Disabled, http.LiteralLookup } {
+        try {
+            let program = find_browser()?
+            let serve = std.sys.command("target/serve")
+            serve.args = ["${PORT}", BASE]
+            let server = std.sys.spawn_io(serve, std.sys.SpawnOptions.piped())?
+            defer server.abort()
+            std.time.sleep(std.time.millis(500))
+            if server.try_wait()? is .Some(_) { fail Failed { reason: "the site could not be served; is port ${PORT} in use?" } }
+            let (chrome, endpoint) = start(program, "target/browser-profile")?
+            defer chrome.abort()
+            let page = Page.connect(endpoint)?
+            defer page.close()
+            page.open("http://127.0.0.1:${PORT}${BASE}/")?
+            check(mut page)?
+            std.sys.Stdio.write_out("All browser checks passed.\n")?
+            0
+        } catch {
+            Failed { reason } => { std.sys.Stdio.eprintln("Browser check failed: ${reason}"); 1 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("Browser check failed: ${path}: ${kind}"); 1 }
+            std.json.Bad { .. } => { std.sys.Stdio.eprintln("Browser check failed: unreadable reply"); 1 }
+            http.WsConnError.Protocol(e) => { std.sys.Stdio.eprintln("Browser check failed: ${e}"); 1 }
+            http.WsConnError.Transport(e) => { std.sys.Stdio.eprintln("Browser check failed: ${e}"); 1 }
+        }
+    }
+}

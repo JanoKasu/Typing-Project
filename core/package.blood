@@ -1,0 +1,8 @@
+/// Pair counting, match scoring, the keyboard optimizer, and the saved model format.
+Package {
+    name: "keystroke"
+    src: "."
+    caps: []
+    test_caps: []
+    deps: []
+}

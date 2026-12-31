@@ -1,0 +1,12 @@
+/// Drives the built site in a real Chromium, and fails if anything is wrong.
+Package {
+    name: "browser"
+    src: "."
+    entry: "browser.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    test_caps: []
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+    ]
+}

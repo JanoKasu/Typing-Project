@@ -1,0 +1,145 @@
+/// Counts characters and neighbouring pairs. A pair and its reverse share one count.
+namespace keystroke
+
+pub const KEYS: str = "abcdefghijklmnopqrstuvwxyz,./;"
+pub const KEY_COUNT: u64 = 30
+
+/// `pairs` is a `KEY_COUNT` x `KEY_COUNT` table of the first key by the second.
+/// Read it through `pair`, which adds both orders together.
+@derive(Eq, Show, Default)
+pub struct Counts {
+    pub chars: Vec<u64>
+    pub pairs: Vec<u64>
+}
+
+/// Two neighbouring keys, in the order they occur most often, and their count in both orders.
+@derive(Copy, Eq, Show)
+pub struct Pair {
+    pub a: u64
+    pub b: u64
+    pub count: u64
+}
+
+pub fn Counts.new() -> Counts {
+    Counts { chars: Vec.filled(KEY_COUNT, 0), pairs: Vec.filled(KEY_COUNT * KEY_COUNT, 0) }
+}
+
+/// The position of an ASCII byte in `KEYS`, ignoring case.
+pub fn key_index(c: u8) -> Option<u64> {
+    if c >= 'a' && c <= 'z' { return .Some((c - 'a').to_u64()) }
+    if c >= 'A' && c <= 'Z' { return .Some((c - 'A').to_u64()) }
+    match c {
+        ',' => .Some(26),
+        '.' => .Some(27),
+        '/' => .Some(28),
+        ';' => .Some(29),
+        _ => .None,
+    }
+}
+
+pub fn key_name(i: u64) -> str { KEYS[i..i + 1].clone() }
+
+pub fn Counts.add_pair(mut c: Counts, a: u64, b: u64, n: u64) {
+    c.pairs[a * KEY_COUNT + b] += n
+}
+
+/// How often `a` and `b` are neighbours, in either order.
+pub fn Counts.pair(c: Counts, a: u64, b: u64) -> u64 {
+    let forward = c.pairs[a * KEY_COUNT + b]
+    if a == b { forward } else { forward + c.pairs[b * KEY_COUNT + a] }
+}
+
+/// Bytes in the line break starting at `i`, or 0. Covers ASCII and Unicode line breaks.
+priv fn line_break_len(text: str, i: u64) -> u64 {
+    let c = text.byte(i)
+    if (c >= 0x0a && c <= 0x0d) || (c >= 0x1c && c <= 0x1e) { return 1 }
+    let n = text.len()
+    if c == 0xc2 && i + 1 < n && text.byte(i + 1) == 0x85 { return 2 }
+    if c == 0xe2 && i + 2 < n && text.byte(i + 1) == 0x80 {
+        let last = text.byte(i + 2)
+        if last == 0xa8 || last == 0xa9 { return 3 }
+    }
+    0
+}
+
+/// Adds `text`. Other characters are skipped, so pairs can cross spaces but not lines.
+pub fn Counts.add_text(mut c: Counts, text: str) {
+    let previous: Option<u64> = .None
+    let i: u64 = 0
+    while i < text.len() {
+        let skip = line_break_len(text, i)
+        if skip > 0 {
+            previous = .None
+            i += skip
+        } else {
+            if key_index(text.byte(i)) is .Some(key) {
+                c.chars[key] += 1
+                if previous is .Some(before) { c.add_pair(before, key, 1) }
+                previous = .Some(key)
+            }
+            i += 1
+        }
+    }
+}
+
+pub fn count_text(text: str) -> Counts {
+    let c = Counts.new()
+    c.add_text(text)
+    c
+}
+
+pub fn Counts.total_chars(c: Counts) -> u64 {
+    let sum: u64 = 0
+    for n in c.chars { sum += n }
+    sum
+}
+
+pub fn Counts.total_pairs(c: Counts) -> u64 {
+    let sum: u64 = 0
+    for a in 0..KEY_COUNT {
+        for b in a..KEY_COUNT { sum += c.pair(a, b) }
+    }
+    sum
+}
+
+/// Every pair that occurs, most frequent first. Ties are alphabetical.
+pub fn Counts.ranked(c: Counts) -> Vec<Pair> {
+    let out: Vec<Pair> = []
+    for a in 0..KEY_COUNT {
+        for b in a..KEY_COUNT {
+            let count = c.pair(a, b)
+            if count > 0 {
+                let reversed = c.pairs[b * KEY_COUNT + a] > c.pairs[a * KEY_COUNT + b]
+                out.push(if reversed { Pair { a: b, b: a, count } } else { Pair { a, b, count } })
+            }
+        }
+    }
+    out.sort_by({ x, y =>
+        if x.count != y.count { return y.count.cmp(x.count) }
+        (x.a * KEY_COUNT + x.b).cmp(y.a * KEY_COUNT + y.b)
+    })
+    out
+}
+
+/// Cosine similarity of two pair tables, from 0 to 1.
+pub fn similarity(x: Counts, y: Counts) -> f64 {
+    let dot: f64 = 0.0
+    let xx: f64 = 0.0
+    let yy: f64 = 0.0
+    for a in 0..KEY_COUNT {
+        for b in a..KEY_COUNT {
+            let p = x.pair(a, b).to_f64()
+            let q = y.pair(a, b).to_f64()
+            dot += p * q
+            xx += p * p
+            yy += q * q
+        }
+    }
+    let size = (xx * yy).sqrt()
+    if size > 0.0 { dot / size } else { 0.0 }
+}
+
+pub fn Counts.merge(mut c: Counts, other: Counts) {
+    for i in 0..c.chars.len() { c.chars[i] += other.chars[i] }
+    for i in 0..c.pairs.len() { c.pairs[i] += other.pairs[i] }
+}

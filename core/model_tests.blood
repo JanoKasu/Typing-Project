@@ -1,0 +1,17 @@
+namespace keystroke
+
+test "a trained model survives JSON" {
+    let counts = count_text("it was the best of times; it was the worst of times.")
+    let model = train(counts, [], Search { steps: 10, restarts: 1 })
+    let again = std.json.decode<Model>(std.json.encode(model))?
+    assert again.counts()? == counts
+    assert again.slots()? == model.slots()?
+    assert again.metrics.optimized_cost <= again.metrics.qwerty_cost
+}
+
+test "a layout with a repeated key is refused" {
+    let model = train(count_text("abc"), [], Search { steps: 2, restarts: 1 })
+    model.layout[0][0] = model.layout[0][1].clone()
+    let refused = try { let _ = model.slots()?; false } catch { BadModel { .. } => true }
+    assert refused
+}

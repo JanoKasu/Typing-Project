@@ -1,74 +1,90 @@
 # Keystroke
 
-A live typing experiment that visualizes character and bigram patterns. All
-analysis happens in your browser; no text is uploaded or saved.
+A live typing experiment that shows which character pairs you reach for, next to
+a model trained on public-domain books. It is a way to explore typing patterns,
+not a pitch for a new keyboard layout. Your text is analyzed in your browser and
+is never uploaded or saved.
+
+Keystroke is written in [Blood](https://github.com/anomalyco/blood). The page is
+a static file plus a WebAssembly module, using the
+[blood-web](https://github.com/anomalyco/blood-web) framework and its small
+JavaScript runtime.
 
 ## Project structure
 
-- `typing_project/` contains the reusable Python analysis, optimization,
-  training, and desktop visualization code.
-- `web/` contains the deployable static application and saved model.
-- `data/corpus/` is the local Project Gutenberg download cache.
-- `data/generated/` contains frequency and graph exports from custom
-  experiments.
-- `tests/` contains Python checks; `web/tests/` contains browser checks.
-- `scripts/` contains experimental command-line prototypes.
+| Folder | What it holds |
+| --- | --- |
+| `core/` | Pair counting, the match score, the keyboard optimizer, and the saved model format |
+| `app/` | The interactive page, compiled to WebAssembly |
+| `site/` | The static page around it, its styles, and the build program |
+| `train/` | The program that trains the model |
+| `data/model.json` | The trained model |
+| `serve/` | A local web server for the built site |
+| `browser/` | A check that drives the finished site in Chrome |
 
-## Run and deploy
+## Set up
 
-Run the included local server with Python:
+Blood is pre-alpha and changes often, so this project pins version **0.0.28**.
+Install that version by following the
+[Blood instructions](https://github.com/anomalyco/blood#readme). You also need
+Clang 16 or newer and `wasm-ld`, which comes with LLVM's `lld`. Blood's Windows
+support is experimental.
+
+## Build and run
 
 ```text
-python Main.py
+blood build app.bw_call -o target/keystroke.wasm --emit cdylib --target wasm32-unknown-unknown --opt z --lto full
+blood run site.main
+blood run serve.main
 ```
 
-Visit `http://localhost:8001`. Use `python Main.py --port 9000` to select a
-different port. Deploy the contents of `web/` to any static web
-host. The app can also be embedded in a portfolio with an iframe pointing to
-its hosted URL.
+Create the `target` folder first if it does not exist. The site is written to
+`target/site` and served at `http://localhost:8001`.
 
-To run the browser checks, start the static server above and visit
-`http://localhost:8001/tests/browser.html`.
+## Test
 
-Type or paste text into the input to update the statistics and visualizations,
-including a keyboard layout optimized for your text by gradient descent (run
-in the browser). The text is never stored or uploaded; it only drives the
-displayed layout.
-Use **Clear text** to start over, or **Try sample text** for a quick demo. Your
-typing sits beside the trained model, with the same data for each: stats, the
-eight most common pairs (as a share of all pairs), a network of the 60
-strongest connections, and a keyboard layout. A match score shows how similar
-your pair frequencies are to the model's.
+```text
+blood test
+```
+
+To check the finished site in Chrome or Chromium, build it for a path, as GitHub
+Pages serves it:
+
+```text
+blood run site.main -- /Typing-Project
+blood build serve.main -o target/serve
+blood run browser.main
+```
+
+Set `CHROMIUM_PATH` if your browser is not found.
+
+## Publish
+
+Every push runs all the tests. A push to `main` also publishes the site to GitHub
+Pages, but only if they pass. In the repository's **Settings > Pages**, the source must be
+**GitHub Actions**.
+
+## Train the model
+
+```text
+blood run --release train.main                    train on the five default books
+blood run --release train.main -- 11 84           choose books by Project Gutenberg ID
+blood run --release train.main -- --retrain       solve again from the saved counts
+blood run --release train.main -- --try mine.txt  see a layout for your own text, saving nothing
+```
+
+Books come from Project Gutenberg's mirror, `gutenberg.pglaf.org`, because its main
+site [does not allow programs](https://www.gutenberg.org/policy/robot_access.html).
+They are downloaded with `curl`, with a pause between books, and cached in
+`data/corpus/`. GitHub Actions repeats the training when `train/` changes.
+
+## How it works
 
 Letters are lowercased, and only ASCII letters and `,./;` are counted. Other
-characters, including spaces, are removed before pairs are counted, so pairs
-can cross spaces but not new lines. A pair and its reverse share one frequency.
+characters are skipped, so pairs can cross spaces but not new lines. A pair and
+its reverse share one count and are named in their more common order. The match
+score is the cosine similarity between your pair counts and the model's.
 
-## Train on Project Gutenberg
-
-The included `web/data/model.json` is trained on five public-domain Project
-Gutenberg books. The browser loads this saved model after the page starts and
-displays the trained keyboard under **The trained model**.
-
-To reproduce or refresh it:
-
-```text
-python TrainGutenberg.py
-```
-
-The trainer downloads and caches the clean book bodies in
-`data/corpus/gutenberg/`, counts them with the same rules as the browser, trains
-the relaxed gradient-descent layout, and saves `web/data/model.json`. Supply
-`--book-id` repeatedly to choose a different corpus. A local server is required
-to load the saved model, so use `python Main.py` rather than opening the HTML
-file directly.
-
-Run `python Optimizer.py --data data/generated/data.json` to experiment with a
-custom frequency file and compare the result against QWERTY. The desktop
-prototype is optional and uses the same reader and optimizer.
-
-## Tests
-
-```text
-python -m unittest discover -s tests -p "test_*.py"
-```
+The optimizer gives every key a slot on a 3 by 10 grid. It lowers a cost made of
+finger travel between common pairs and the effort of reaching each slot, using
+gradient descent over a relaxed assignment and then pairwise swaps.

@@ -1,0 +1,32 @@
+namespace app
+
+priv fn model() -> Props {
+    let c = keystroke.count_text("the hen and the hat, then the heath")
+    Props { chars: c.chars.clone(), pairs: c.pairs.clone(), slots: keystroke.qwerty_slots(), books: 5, improvement: 39 }
+}
+
+test "numbers are grouped" {
+    assert grouped(0) == "0"
+    assert grouped(999) == "999"
+    assert grouped(1234567) == "1,234,567"
+}
+
+test "typing updates the score, then the layout after a pause" {
+    let t = web.TestApp.new(app(), model())?
+    assert percent_match(t.state()) is .None
+    t.send(.Typed("he"))
+    let forward = percent_match(t.state())
+    assert forward is .Some(_)
+    assert t.state().slots.is_empty()
+    t.tick("solve-1")
+    assert t.state().slots.len() == keystroke.KEY_COUNT
+    assert !t.state().waiting
+
+    t.send(.Typed("eh"))
+    assert percent_match(t.state()) == forward
+
+    t.send(.Clear)
+    assert t.state().text == ""
+    assert t.state().slots.is_empty()
+    assert percent_match(t.state()) is .None
+}

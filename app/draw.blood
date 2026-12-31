@@ -1,0 +1,267 @@
+/// The markup for the interactive page.
+namespace app
+
+const TOP_PAIRS: u64 = 8
+const TOP_EDGES: u64 = 60
+
+/// One column of results: the visitor's typing or the trained model.
+priv struct Card {
+    pub counts: keystroke.Counts
+    pub ranked: Vec<keystroke.Pair>
+    pub slots: Vec<u64>
+    pub owner: str
+}
+
+priv fn Card.new(move counts: keystroke.Counts, slots: Vec<u64>, owner: str) -> Card {
+    let ranked = counts.ranked()
+    Card { counts: move counts, ranked: move ranked, slots: slots.clone(), owner: owner.clone() }
+}
+
+priv fn pair_name(p: keystroke.Pair) -> str { "${keystroke.key_name(p.a)}${keystroke.key_name(p.b)}" }
+
+/// 1234567 as "1,234,567".
+pub fn grouped(n: u64) -> str {
+    let digits = "${n}"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+priv fn fixed(x: f64, places: u64) -> str { std.text.fmt_f64_fixed(x, places) }
+
+pub fn percent_match(s: State) -> Option<u64> {
+    let mine = s.counts()
+    if mine.total_pairs() == 0 { return .None }
+    .Some((keystroke.similarity(mine, s.model.counts()) * 100.0 + 0.5).to_u64())
+}
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    draw_input(s, mut v)
+    v.section(class: "compare-heading") { v =>
+        v.cls_text("p", "section-number", "02 / COMPARE")
+        v.h2 { v =>
+            v.text("Your typing, next to the model")
+            v.cls_text("span", "accent", ".")
+        }
+        v.p { v => v.text("Pairs are shown as a share of all pairs, so a short sentence and a whole novel can be compared fairly. A pair and its reverse count together.") }
+    }
+    v.section(class: "results", label: "Typing and model comparison") { v =>
+        let mine = Card.new(s.counts(), s.slots, "Your")
+        v.el("article", id: "card-you", class: "result-card", label: "Your typing") { v =>
+            draw_card_header("YOUR TYPING", "Updates as you type", "LIVE", "tag tag-live", mut v)
+            draw_card(mine, mut v)
+            v.h3 { v => v.text("Keyboard built for you") }
+            if mine.slots.is_empty() {
+                draw_empty("", "Your optimized keyboard will appear here.", mut v)
+            } else {
+                draw_keyboard(mine, mut v)
+            }
+            v.cls_text("p", "card-footnote", "Optimized for what you typed with gradient descent.")
+        }
+        let model = Card.new(s.model.counts(), s.model.slots, "Trained model's")
+        v.el("article", id: "card-model", class: "result-card model-card", label: "Trained model") { v =>
+            let about = "Optimized from ${s.model.books} public-domain Project Gutenberg books and ${grouped(model.counts.total_chars())} analyzed characters."
+            draw_card_header("TRAINED MODEL", about, "TRAINED", "tag", mut v)
+            draw_card(model, mut v)
+            v.h3 { v => v.text("Keyboard trained on the books") }
+            draw_keyboard(model, mut v)
+            v.cls_text("p", "card-footnote", "${s.model.improvement}% lower modeled cost than QWERTY.")
+        }
+    }
+}
+
+priv fn draw_input(s: State, mut v: web.View<Msg>) {
+    v.section(class: "workspace", label: "Live typing input") { v =>
+        v.div(class: "input-panel") { v =>
+            v.div(class: "panel-heading") { v =>
+                v.div { v =>
+                    v.cls_text("p", "section-number", "01 / YOUR INPUT")
+                    v.h2 { v =>
+                        v.text("Make your mark")
+                        v.cls_text("span", "accent", ".")
+                    }
+                }
+                v.span(class: "status") { v =>
+                    v.span(class: "live-dot") { v => v.text("") }
+                    v.text(" LIVE")
+                }
+            }
+            v.field("text", "Text to analyze", s.text, kind: .Area, placeholder: "Start typing anything...", autocomplete: "off", attrs: [("spellcheck", "false"), ("aria-describedby", "input-help")]) { move t => .Typed(move t) }
+            v.div(class: "input-footer") { v =>
+                v.p(id: "input-help") { v => v.text("Your text stays in your browser and is never stored.") }
+                v.div(class: "input-actions") { v =>
+                    v.button("sample", "Try sample text", .Sample)
+                    v.button("clear", "Clear text", .Clear)
+                }
+            }
+        }
+        let score = percent_match(s)
+        v.div(class: "match") { v =>
+            v.attr("aria-live", "polite")
+            v.div(class: "match-copy") { v =>
+                v.cls_text("span", "metric-label", "MATCH WITH MODEL")
+                v.cls_text("span", "metric-footnote", match score {
+                    .None => "Type something to compare.",
+                    .Some(n) if n >= 85 => "Very close to the model's habits.",
+                    .Some(n) if n >= 60 => "Some shared habits.",
+                    .Some(_) => "Quite different from the model.",
+                })
+            }
+            v.el("strong", id: "match-score") { v =>
+                v.text(if score is .Some(n) { "${n}%" } else { "—" })
+            }
+            v.div(class: "match-track", decorative: true) { v =>
+                v.span { v => v.attr("style", "width: ${score ?? 0}%") }
+            }
+        }
+    }
+}
+
+priv fn draw_card_header(title: str, about: str, tag: str, tag_class: str, mut v: web.View<Msg>) {
+    v.header(class: "card-header") { v =>
+        v.div { v =>
+            v.cls_text("p", "section-number", title)
+            v.cls_text("p", "card-sub", about)
+        }
+        v.span(class: tag_class) { v =>
+            v.span(class: "live-dot") { v => v.text("") }
+            v.text(" ${tag}")
+        }
+    }
+}
+
+priv fn draw_empty(class: str, text: str, mut v: web.View<Msg>) {
+    let classes = "empty-state ${class}"
+    v.div(class: classes) { v =>
+        v.span(decorative: true) { v => v.text("✳") }
+        v.p { v => v.text(text) }
+    }
+}
+
+priv fn draw_stat(name: str, value: str, mut v: web.View<Msg>) {
+    v.div { v =>
+        v.dt { v => v.text(name) }
+        v.dd { v => v.text(value) }
+    }
+}
+
+priv fn draw_card(c: Card, mut v: web.View<Msg>) {
+    v.dl(class: "stats") { v =>
+        draw_stat("CHARACTERS", grouped(c.counts.total_chars()), mut v)
+        draw_stat("UNIQUE PAIRS", grouped(c.ranked.len()), mut v)
+        draw_stat("TOP PAIR", if c.ranked.is_empty() { "—" } else { pair_name(c.ranked[0]) }, mut v)
+    }
+    v.h3 { v => v.text("Most frequent pairs") }
+    if c.ranked.is_empty() {
+        draw_empty("", "Your most frequent pairs will appear here.", mut v)
+    } else {
+        draw_pairs(c, mut v)
+    }
+    v.h3 { v => v.text("Character connections") }
+    v.div(class: "graph-wrap") { v =>
+        if c.counts.total_chars() == 0 {
+            draw_empty("graph-empty", "Your character network will take shape here.", mut v)
+        } else {
+            draw_graph(c, mut v)
+        }
+    }
+}
+
+priv fn draw_pairs(c: Card, mut v: web.View<Msg>) {
+    let total = c.counts.total_pairs().to_f64()
+    let most = c.ranked[0].count.to_f64()
+    let spoken = "${c.owner} most frequent character pairs"
+    v.ol(class: "pairs-list", label: spoken) { v =>
+        for i in 0..std.num.min(TOP_PAIRS, c.ranked.len()) {
+            let p = c.ranked[i]
+            let share = p.count.to_f64() / total * 100.0
+            let name = pair_name(p)
+            let key = "pair-${name}"
+            let title = "${grouped(p.count)} occurrences"
+            v.li(key: key, title: title) { v =>
+                v.attr("style", "--delay: ${i * 35}ms")
+                v.cls_text("span", "pair-label", name)
+                v.span(class: "bar-track", decorative: true) { v =>
+                    v.span(class: "bar-fill") { v =>
+                        v.attr("style", "width: ${fixed(p.count.to_f64() / most * 100.0, 1)}%")
+                    }
+                }
+                v.cls_text("span", "pair-value", "${fixed(share, if share < 10.0 { 1 } else { 0 })}%")
+            }
+        }
+    }
+}
+
+/// Keys sit on a circle. Lines join the most frequent pairs, strongest on top.
+priv fn draw_graph(c: Card, mut v: web.View<Msg>) {
+    let keys: Vec<u64> = []
+    for k in 0..keystroke.KEY_COUNT {
+        if c.counts.chars[k] > 0 { keys.push(k) }
+    }
+    let spots: Vec<(f64, f64)> = Vec.filled(keystroke.KEY_COUNT, (0.0, 0.0))
+    for i in 0..keys.len() {
+        let angle = std.f64.TAU * i.to_f64() / keys.len().to_f64() - std.f64.HALF_PI
+        spots[keys[i]] = (220.0 + 145.0 * std.f64.cos(angle), 180.0 + 145.0 * std.f64.sin(angle))
+    }
+    let edges: Vec<keystroke.Pair> = []
+    for p in c.ranked {
+        if p.a != p.b && edges.len() < TOP_EDGES { edges.push(p) }
+    }
+
+    let spoken = "${c.owner} character network: ${keys.len()} characters and their ${edges.len()} strongest connections"
+    v.el("svg", role: "img", label: spoken) { v =>
+        v.attr("viewBox", "0 0 440 360")
+        for back in 0..edges.len() {
+            let p = edges[edges.len() - 1 - back]
+            let strength = p.count.to_f64() / edges[0].count.to_f64()
+            let key = "edge-${std.num.min(p.a, p.b)}-${std.num.max(p.a, p.b)}"
+            v.el("line", key: key, class: "graph-edge") { v =>
+                v.attr("x1", fixed(spots[p.a].0, 1))
+                v.attr("y1", fixed(spots[p.a].1, 1))
+                v.attr("x2", fixed(spots[p.b].0, 1))
+                v.attr("y2", fixed(spots[p.b].1, 1))
+                v.attr("stroke-width", fixed(0.8 + 4.0 * strength, 2))
+                v.attr("stroke-opacity", fixed(0.2 + 0.7 * strength, 2))
+                v.attr("pathLength", "1")
+            }
+        }
+        for k in keys {
+            let key = "node-${k}"
+            v.el("g", key: key) { v =>
+                let x = fixed(spots[k].0, 1)
+                let y = fixed(spots[k].1, 1)
+                v.el("circle", class: "graph-node") { v =>
+                    v.attr("cx", x)
+                    v.attr("cy", y)
+                    v.attr("r", "12")
+                }
+                v.el("text", class: "graph-label") { v =>
+                    v.attr("x", x)
+                    v.attr("y", y)
+                    v.attr("text-anchor", "middle")
+                    v.attr("dominant-baseline", "central")
+                    v.text(keystroke.key_name(k))
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_keyboard(c: Card, mut v: web.View<Msg>) {
+    let keys = keystroke.keys_by_slot(c.slots)
+    let spoken = "${c.owner} keyboard, row by row:"
+    for k in keys { spoken.push(" ${keystroke.key_name(k)}") }
+    v.div(class: "layout-grid", role: "img", label: spoken) { v =>
+        for slot in 0..keys.len() {
+            if slot % keystroke.COLS == 5 { v.span { v => v.text("") } }
+            let used = c.counts.chars[keys[slot]] > 0
+            v.span(class: if used { "layout-key used" } else { "layout-key" }) { v =>
+                v.attr("style", "--delay: ${slot * 12}ms")
+                v.text(keystroke.key_name(keys[slot]))
+            }
+        }
+    }
+}

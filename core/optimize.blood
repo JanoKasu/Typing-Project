@@ -1,0 +1,240 @@
+/// Finds a keyboard layout for a set of counts.
+///
+/// Each key gets a slot on a 3x10 grid. The assignment is relaxed to a doubly stochastic
+/// matrix (key x slot), improved with exponentiated gradient descent and Sinkhorn
+/// normalization, rounded to one slot per key, then polished with pairwise swaps.
+///
+/// Cost = sum of pair frequency x travel between the two slots + key frequency x slot effort.
+namespace keystroke
+
+pub const ROWS: u64 = 3
+pub const COLS: u64 = 10
+pub const QWERTY: str = "qwertyuiopasdfghjkl;zxcvbnm,./"
+
+const CELLS: u64 = 900
+const SAME_FINGER_PENALTY: f64 = 2.0
+const ALTERNATION_COST: f64 = 0.1
+/// Weight of slot effort against pair travel. Keeps frequent keys on the home row.
+const EFFORT_WEIGHT: f64 = 3.0
+
+@derive(Copy, Eq, Show)
+pub struct Search {
+    pub steps: u64 = 120
+    pub restarts: u64 = 3
+    pub seed: u64 = 1
+}
+
+/// Normalized frequencies and the cost of the grid they are placed on.
+pub struct Problem {
+    /// Key frequency, summing to 1.
+    priv keys: Vec<f64>
+    /// Symmetric pair frequency without repeats, summing to 1.
+    priv pairs: Vec<f64>
+    /// Cost of typing two slots in succession.
+    priv travel: Vec<f64>
+    priv effort: Vec<f64>
+}
+
+/// Index fingers cover two columns each; the others cover one.
+priv fn finger(col: u64) -> u64 {
+    match col {
+        4 => 3,
+        5 => 6,
+        _ => col,
+    }
+}
+
+/// Alternating hands is nearly free. One hand pays for distance, and more for reusing a finger.
+priv fn travel_cost(a: u64, b: u64) -> f64 {
+    if a == b { return 0.0 }
+    let col_a = a % COLS
+    let col_b = b % COLS
+    if (col_a < 5) != (col_b < 5) { return ALTERNATION_COST }
+    let dx = col_a.to_f64() - col_b.to_f64()
+    let dy = (a / COLS).to_f64() - (b / COLS).to_f64()
+    let distance = (dx * dx + dy * dy).sqrt()
+    if finger(col_a) == finger(col_b) { distance + SAME_FINGER_PENALTY } else { distance }
+}
+
+priv fn slot_effort(slot: u64) -> f64 {
+    let row: f64 = match slot / COLS { 0 => 1.0, 1 => 0.0, _ => 1.5 }
+    let col = slot % COLS
+    let from_edge = if col < 5 { col } else { 9 - col }
+    let reach: f64 = match from_edge { 0 => 1.0, 1 => 0.6, 2 => 0.3, 3 => 0.1, _ => 0.5 }
+    row + reach
+}
+
+pub fn Problem.new(c: Counts) -> Problem {
+    let keys: Vec<f64> = Vec.filled(KEY_COUNT, 0.0)
+    let pairs: Vec<f64> = Vec.filled(CELLS, 0.0)
+    let travel: Vec<f64> = Vec.filled(CELLS, 0.0)
+    let effort: Vec<f64> = Vec.filled(KEY_COUNT, 0.0)
+    let total = c.total_chars().to_f64()
+    let pair_total: f64 = 0.0
+    for i in 0..KEY_COUNT {
+        if total > 0.0 { keys[i] = c.chars[i].to_f64() / total }
+        effort[i] = slot_effort(i)
+        for j in 0..KEY_COUNT {
+            travel[i * KEY_COUNT + j] = travel_cost(i, j)
+            if i != j {
+                let n = c.pair(i, j).to_f64()
+                pairs[i * KEY_COUNT + j] = n
+                pair_total += n
+            }
+        }
+    }
+    if pair_total > 0.0 {
+        for i in 0..CELLS { pairs[i] = pairs[i] / pair_total }
+    }
+    Problem { keys: move keys, pairs: move pairs, travel: move travel, effort: move effort }
+}
+
+/// Cost of a layout, where `slots[key]` is the slot of `KEYS[key]`.
+pub fn Problem.cost(p: Problem, slots: Vec<u64>) -> f64 {
+    let travel: f64 = 0.0
+    let effort: f64 = 0.0
+    for i in 0..KEY_COUNT {
+        effort += p.keys[i] * p.effort[slots[i]]
+        let from = slots[i] * KEY_COUNT
+        for j in 0..KEY_COUNT { travel += p.pairs[i * KEY_COUNT + j] * p.travel[from + slots[j]] }
+    }
+    travel / 2.0 + EFFORT_WEIGHT * effort
+}
+
+/// The gradient of the relaxed cost: pairs x placement x travel, plus effort.
+priv fn Problem.gradient(p: Problem, place: Vec<f64>, mut out: Vec<f64>) {
+    let mixed: Vec<f64> = Vec.filled(KEY_COUNT, 0.0)
+    for i in 0..KEY_COUNT {
+        for t in 0..KEY_COUNT { mixed[t] = 0.0 }
+        for k in 0..KEY_COUNT {
+            let w = p.pairs[i * KEY_COUNT + k]
+            if w > 0.0 {
+                for t in 0..KEY_COUNT { mixed[t] += w * place[k * KEY_COUNT + t] }
+            }
+        }
+        for s in 0..KEY_COUNT {
+            let sum: f64 = 0.0
+            for t in 0..KEY_COUNT { sum += mixed[t] * p.travel[t * KEY_COUNT + s] }
+            out[i * KEY_COUNT + s] = sum + EFFORT_WEIGHT * p.keys[i] * p.effort[s]
+        }
+    }
+}
+
+/// Rescales rows and columns until each sums to about 1.
+priv fn sinkhorn(mut m: Vec<f64>) {
+    for _ in 0..20 {
+        for i in 0..KEY_COUNT {
+            let sum: f64 = 0.0
+            for j in 0..KEY_COUNT { sum += m[i * KEY_COUNT + j] }
+            for j in 0..KEY_COUNT { m[i * KEY_COUNT + j] = m[i * KEY_COUNT + j] / sum }
+        }
+        for j in 0..KEY_COUNT {
+            let sum: f64 = 0.0
+            for i in 0..KEY_COUNT { sum += m[i * KEY_COUNT + j] }
+            for i in 0..KEY_COUNT { m[i * KEY_COUNT + j] = m[i * KEY_COUNT + j] / sum }
+        }
+    }
+}
+
+/// Takes the strongest key and slot left until every key has a slot.
+priv fn round_to_slots(place: Vec<f64>) -> Vec<u64> {
+    let slots: Vec<u64> = Vec.filled(KEY_COUNT, KEY_COUNT)
+    let taken: Vec<bool> = Vec.filled(KEY_COUNT, false)
+    for _ in 0..KEY_COUNT {
+        let best: f64 = -1.0
+        let best_key: u64 = 0
+        let best_slot: u64 = 0
+        for k in 0..KEY_COUNT {
+            if slots[k] == KEY_COUNT {
+                for s in 0..KEY_COUNT {
+                    let v = place[k * KEY_COUNT + s]
+                    if !taken[s] && v > best {
+                        best = v
+                        best_key = k
+                        best_slot = s
+                    }
+                }
+            }
+        }
+        slots[best_key] = best_slot
+        taken[best_slot] = true
+    }
+    slots
+}
+
+priv fn swap(mut slots: Vec<u64>, i: u64, j: u64) {
+    let held = slots[i]
+    slots[i] = slots[j]
+    slots[j] = held
+}
+
+priv fn Problem.polish(p: Problem, mut slots: Vec<u64>) -> f64 {
+    let best = p.cost(slots)
+    let improved = true
+    while improved {
+        improved = false
+        for i in 0..KEY_COUNT {
+            for j in i + 1..KEY_COUNT {
+                swap(mut slots, i, j)
+                let cost = p.cost(slots)
+                if cost < best - 0.000000000001 {
+                    best = cost
+                    improved = true
+                } else {
+                    swap(mut slots, i, j)
+                }
+            }
+        }
+    }
+    best
+}
+
+/// The best layout over several random starts, as `slots[key]`.
+pub fn Problem.solve(p: Problem, o: Search = Search {}) -> Vec<u64> {
+    let rng = std.rand.seeded(o.seed)
+    let grad: Vec<f64> = Vec.filled(CELLS, 0.0)
+    let uniform: Vec<f64> = Vec.filled(CELLS, 1.0 / KEY_COUNT.to_f64())
+    p.gradient(uniform, mut grad)
+    let scale: f64 = 0.000000000001
+    for g in grad { scale = std.f64.max(scale, g) }
+
+    let best: Vec<u64> = qwerty_slots()
+    let best_cost = std.f64.INFINITY
+    for _ in 0..o.restarts {
+        let place: Vec<f64> = Vec.filled(CELLS, 0.0)
+        for i in 0..CELLS { place[i] = std.f64.exp(0.1 * rng.normal()) }
+        sinkhorn(mut place)
+        for step in 0..o.steps {
+            p.gradient(place, mut grad)
+            let sum: f64 = 0.0
+            for g in grad { sum += g }
+            let mean = sum / CELLS.to_f64()
+            // A growing step size sharpens the placement toward one slot per key.
+            let rate = 0.5 * (1.0 + 20.0 * step.to_f64() / o.steps.to_f64()) / scale
+            for i in 0..CELLS { place[i] = place[i] * std.f64.exp(-rate * (grad[i] - mean)) }
+            sinkhorn(mut place)
+        }
+        let slots = round_to_slots(place)
+        let cost = p.polish(mut slots)
+        if cost < best_cost {
+            best_cost = cost
+            best = move slots
+        }
+    }
+    best
+}
+
+pub fn qwerty_slots() -> Vec<u64> {
+    let slots: Vec<u64> = Vec.filled(KEY_COUNT, 0)
+    for slot in 0..KEY_COUNT {
+        if key_index(QWERTY.byte(slot)) is .Some(key) { slots[key] = slot }
+    }
+    slots
+}
+
+/// The key shown in each slot, row by row, as indexes into `KEYS`.
+pub fn keys_by_slot(slots: Vec<u64>) -> Vec<u64> {
+    let keys: Vec<u64> = Vec.filled(KEY_COUNT, 0)
+    for key in 0..KEY_COUNT { keys[slots[key]] = key }
+    keys
+}
