@@ -1,0 +1,8 @@
+namespace serve
+
+test "only paths under the base are served" {
+    assert inside("", "/a.css") == .Some("/a.css")
+    assert inside("/Typing-Project", "/Typing-Project/a.css") == .Some("/a.css")
+    assert inside("/Typing-Project", "/a.css") is .None
+    assert inside("/Typing-Project", "/Typing-Project-2/a.css") is .None
+}

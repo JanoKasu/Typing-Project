@@ -19,7 +19,8 @@ JavaScript runtime.
 | `site/` | The static page around it, its styles, and the build program |
 | `train/` | The program that trains the model |
 | `data/model.json` | The trained model |
-| `tests/` | A browser check of the finished site (Python and Playwright, used only for testing) |
+| `serve/` | A local web server for the built site |
+| `browser/` | A check that drives the finished site in Chrome |
 
 ## Set up
 
@@ -32,20 +33,35 @@ support is experimental.
 ## Build and run
 
 ```text
-blood test
 blood build app.bw_call -o target/keystroke.wasm --emit cdylib --target wasm32-unknown-unknown --opt z --lto full
 blood run site.main
+blood run serve.main
 ```
 
-Create the `target` folder first if it does not exist. The finished site is in
-`target/site`. Serve it with any static file server, for example
-`python -m http.server 8001 --directory target/site`, then visit
-`http://localhost:8001`.
+Create the `target` folder first if it does not exist. The site is written to
+`target/site` and served at `http://localhost:8001`.
+
+## Test
+
+```text
+blood test
+```
+
+To check the finished site in Chrome or Chromium, build it for a path, as GitHub
+Pages serves it:
+
+```text
+blood run site.main -- /Typing-Project
+blood build serve.main -o target/serve
+blood run browser.main
+```
+
+Set `CHROMIUM_PATH` if your browser is not found.
 
 ## Publish
 
-Every push runs the tests. A push to `main` also publishes the site to GitHub
-Pages. In the repository's **Settings > Pages**, the source must be
+Every push runs all the tests. A push to `main` also publishes the site to GitHub
+Pages, but only if they pass. In the repository's **Settings > Pages**, the source must be
 **GitHub Actions**.
 
 ## Train the model
@@ -57,7 +73,10 @@ blood run --release train.main -- --retrain       solve again from the saved cou
 blood run --release train.main -- --try mine.txt  see a layout for your own text, saving nothing
 ```
 
-Books are downloaded with `curl` and cached in `data/corpus/`.
+Books come from Project Gutenberg's mirror, `gutenberg.pglaf.org`, because its main
+site [does not allow programs](https://www.gutenberg.org/policy/robot_access.html).
+They are downloaded with `curl`, with a pause between books, and cached in
+`data/corpus/`. GitHub Actions repeats the training when `train/` changes.
 
 ## How it works
 

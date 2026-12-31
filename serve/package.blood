@@ -1,0 +1,9 @@
+/// A local web server for the built site.
+Package {
+    name: "serve"
+    src: "."
+    entry: "serve.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    test_caps: []
+    deps: [Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }]
+}

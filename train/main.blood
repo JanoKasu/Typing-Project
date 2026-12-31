@@ -8,6 +8,9 @@ namespace train
 
 const MODEL_PATH: str = "data/model.json"
 const CORPUS_DIR: str = "data/corpus/gutenberg"
+/// Project Gutenberg's own mirror. Its main site is for people only and blocks programs:
+/// https://www.gutenberg.org/policy/robot_access.html
+const MIRROR: str = "https://gutenberg.pglaf.org/cache/epub"
 const SEARCH: keystroke.Search = keystroke.Search { steps: 400, restarts: 10, seed: 0 }
 
 /// Why training stopped.
@@ -50,27 +53,28 @@ pub fn parse_book(download: str) -> Text fails { Failed } {
     Text { title: move title, body: move text }
 }
 
-/// Counts one book, downloading it on first use. `curl` does the transfer.
+/// Counts one book, downloading it on first use. `curl` does the transfer, with a pause
+/// after each book to go easy on the mirror.
 priv fn read_book(id: u64, mut counts: keystroke.Counts) -> keystroke.Book
-    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock }
     fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, Failed }
 {
-    let url = "https://www.gutenberg.org/cache/epub/${id}/pg${id}.txt"
     let path = "${CORPUS_DIR}/pg${id}.raw.txt"
     if !std.sys.Fs.exists(path)? {
         std.sys.Fs.make_dir_all(CORPUS_DIR)?
         std.sys.Stdio.write_out("Downloading book ${id}\n")?
         let cmd = std.sys.command("curl")
-        cmd.args = ["-fsSL", "--max-time", "60", "-o", path.clone(), url.clone()]
+        cmd.args = ["-fsSL", "--remove-on-error", "--retry", "2", "--max-time", "120", "-o", path.clone(), "${MIRROR}/${id}/pg${id}.txt"]
         let _ = std.sys.Process.run(cmd)?
+        std.time.sleep(std.time.seconds(2))
     }
     let text = parse_book(std.sys.Fs.read_text(path)?)?
     let book = keystroke.count_text(text.body)
     counts.merge(book)
-    keystroke.Book { id, title: text.title.clone(), url: move url, characters: book.total_chars() }
+    keystroke.Book { id, title: text.title.clone(), url: "https://www.gutenberg.org/ebooks/${id}", characters: book.total_chars() }
 }
 
-priv fn run() needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env }
+priv fn run() needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock }
     fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std.Overflow, std.json.Bad, keystroke.BadModel, Failed }
 {
     let args = std.os.args()

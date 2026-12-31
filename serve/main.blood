@@ -1,0 +1,47 @@
+/// Serves `target/site` on this computer.
+///
+///     blood run serve.main                           http://localhost:8001/
+///     blood run serve.main -- 9000                   another port
+///     blood run serve.main -- 9000 /Typing-Project   a site built for that path
+namespace serve
+
+const ROOT: str = "target/site"
+
+/// The path inside the site for `path`, or `.None` when it is outside `base`.
+pub fn inside(base: str, path: str) -> Option<str> {
+    if base.is_empty() { return .Some(path.clone()) }
+    let prefix = "${base}/"
+    if path.starts_with(prefix) { .Some(path[base.len()..path.len()].clone()) } else { .None }
+}
+
+layer Site(base: str): http.App needs { std.sys.Fs } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", 0)?
+        b.add(.Get, "/*path", 1)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if inside(base, req.path().to_str() ?? "") is .Some(path) {
+            http.serve_file(std.path.OsPath.from_str(ROOT), path, req)
+        } else {
+            http.Response.status(404)
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let args = std.os.args()
+            let port: u16 = if args.len() > 0 { std.num.parse_u64(args[0])?.to_u16() } else { 8001 }
+            let base = if args.len() > 1 { args[1].clone() } else { "" }
+            std.sys.Stdio.write_out("Keystroke is at http://localhost:${port}${base}/ (press Ctrl+C to stop)\n")?
+            provide { Site(base) } { http.serve(port)? }
+            0
+        } catch {
+            std.Malformed { .. } | std.Overflow { .. } => { std.sys.Stdio.eprintln("Expected a port, such as 8001"); 1 }
+            std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("Could not start the server: ${kind}"); 1 }
+            _ => { std.sys.Stdio.eprintln("Could not start the server"); 1 }
+        }
+    }
+}

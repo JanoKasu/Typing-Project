@@ -1,0 +1,185 @@
+/// One browser tab, controlled through the Chrome DevTools Protocol.
+namespace browser
+
+const CALL_MS: u64 = 10000
+const WAIT_TRIES: u64 = 100
+
+/// Why the check stopped.
+@derive(Eq, Show)
+pub struct Failed { pub reason: str }
+
+pub struct Page {
+    priv conn: http.WsConn
+    priv session: str
+    priv calls: u64
+    /// Script errors and failed requests the page reported.
+    pub problems: Vec<str>
+}
+
+@derive(std.Json)
+priv struct Evaluate {
+    pub expression: str
+    @std.Json(rename: "returnByValue") pub return_by_value: bool
+}
+
+@derive(std.Json)
+priv struct Url { pub url: str }
+
+@derive(std.Json)
+priv struct Text { pub text: str }
+
+pub fn quoted(text: str) -> str { std.json.encode(text) }
+
+/// Reads a field by its path, such as `["result", "value"]`.
+priv fn dig(v: std.json.Value, path: [str]) -> Option<std.json.Value> {
+    let at = v.clone()
+    for key in path {
+        let next: std.json.Value = try { at.get(key)? } catch { NotFound { .. } => return .None }
+        at = move next
+    }
+    .Some(at)
+}
+
+priv fn dig_str(v: std.json.Value, path: [str]) -> str {
+    if dig(v, path) is .Some(found) { found.as_str() ?? found.encode() } else { "" }
+}
+
+priv fn Page.note_event(mut p: Page, event: std.json.Value) {
+    let method = dig_str(event, ["method"])
+    if method == "Runtime.exceptionThrown" {
+        p.problems.push("Script error: ${dig_str(event, ["params", "exceptionDetails", "exception", "description"])}")
+    } else if method == "Log.entryAdded" && dig_str(event, ["params", "entry", "level"]) == "error" {
+        p.problems.push("${dig_str(event, ["params", "entry", "text"])} ${dig_str(event, ["params", "entry", "url"])}")
+    }
+}
+
+/// Sends one command and waits for its reply. `params` is a JSON object.
+pub fn Page.call(mut p: Page, method: str, params: str) -> std.json.Value
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls }
+    fails { http.WsConnError, std.json.Bad, Failed }
+{
+    p.calls += 1
+    let id = p.calls
+    let session = if p.session.is_empty() { "" } else { ",\"sessionId\":${quoted(p.session)}" }
+    let deadline = http.read_deadline(std.sys.Clock.now(), CALL_MS)
+    p.conn.send_text("{\"id\":${id},\"method\":${quoted(method)},\"params\":${params}${session}}", deadline)?
+    while p.conn.next_event(deadline)? is .Some(event) {
+        if event is .Message(.Text(text)) {
+            let reply = std.json.Value.parse(text)?
+            if dig(reply, ["id"]) is .Some(got) {
+                if got.as_u64() == .Some(id) {
+                    if dig(reply, ["error", "message"]) is .Some(_) {
+                        fail Failed { reason: "${method}: ${dig_str(reply, ["error", "message"])}" }
+                    }
+                    return dig(reply, ["result"]) ?? std.json.Value.from_u64(0)
+                }
+            } else {
+                p.note_event(reply)
+            }
+        }
+    }
+    fail Failed { reason: "the browser closed the connection" }
+}
+
+/// Connects to the browser listening at `endpoint`.
+pub fn Page.connect(endpoint: str) -> Page
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls }
+    fails { http.WsConnError }
+{
+    let config = http.WsDialConfig { allow_insecure: true, allow_private_ips: true }
+    Page { conn: http.WsConn.connect(endpoint, [], .None, config)?, session: "", calls: 0, problems: [] }
+}
+
+pub fn Page.close(move p: Page) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, tls.Tls } {
+    let Page { conn, session: _, calls: _, problems: _ } = move p
+    conn.abort()
+}
+
+/// Opens a tab on `url`.
+pub fn Page.open(mut p: Page, url: str)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls }
+    fails { http.WsConnError, std.json.Bad, Failed }
+{
+    let target = p.call("Target.createTarget", "{\"url\":\"about:blank\"}")?
+    let id = dig_str(target, ["targetId"])
+    let attached = p.call("Target.attachToTarget", "{\"targetId\":${quoted(id)},\"flatten\":true}")?
+    p.session = dig_str(attached, ["sessionId"])
+    let _ = p.call("Runtime.enable", "{}")?
+    let _ = p.call("Log.enable", "{}")?
+    // Always load the site as built, never a copy from an earlier run.
+    let _ = p.call("Network.enable", "{}")?
+    let _ = p.call("Network.setCacheDisabled", "{\"cacheDisabled\":true}")?
+    let _ = p.call("Page.enable", "{}")?
+    let _ = p.call("Page.navigate", std.json.encode(Url { url: url.clone() }))?
+}
+
+/// The value of a browser expression, as text.
+pub fn Page.read(mut p: Page, expression: str) -> str
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls }
+    fails { http.WsConnError, std.json.Bad, Failed }
+{
+    let params = std.json.encode(Evaluate { expression: "String(${expression})", return_by_value: true })
+    let reply = p.call("Runtime.evaluate", params)?
+    dig_str(reply, ["result", "value"])
+}
+
+/// Waits up to about ten seconds for `expression` to become `want`.
+pub fn Page.expect(mut p: Page, what: str, expression: str, want: str)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls }
+    fails { http.WsConnError, std.json.Bad, Failed }
+{
+    let got = ""
+    for _ in 0..WAIT_TRIES {
+        got = p.read(expression)?
+        if got == want { return }
+        std.time.sleep(std.time.millis(100))
+    }
+    fail Failed { reason: "${what}: expected '${want}', found '${got}'" }
+}
+
+/// Waits for `selector` to match exactly `n` elements.
+pub fn Page.expect_count(mut p: Page, selector: str, n: u64)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls }
+    fails { http.WsConnError, std.json.Bad, Failed }
+{
+    p.expect("count of ${selector}", "document.querySelectorAll(${quoted(selector)}).length", "${n}")?
+}
+
+/// Waits for the text of every match of `selector`, joined with `|`.
+pub fn Page.expect_text(mut p: Page, selector: str, want: str)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls }
+    fails { http.WsConnError, std.json.Bad, Failed }
+{
+    p.expect("text of ${selector}", "[...document.querySelectorAll(${quoted(selector)})].map(e => e.textContent).join('|')", want)?
+}
+
+/// Clicks the middle of the first match, with a real mouse event.
+pub fn Page.click(mut p: Page, selector: str)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls }
+    fails { http.WsConnError, std.json.Bad, Failed }
+{
+    let spot = p.read("(() => { const e = document.querySelector(${quoted(selector)}); e.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = e.getBoundingClientRect(); return '\"x\":' + (r.x + r.width / 2) + ',\"y\":' + (r.y + r.height / 2) })()")?
+    for kind in ["mousePressed", "mouseReleased"] {
+        let _ = p.call("Input.dispatchMouseEvent", "{\"type\":\"${kind}\",\"button\":\"left\",\"clickCount\":1,${spot}}")?
+    }
+}
+
+/// Types into the focused element, one key at a time.
+pub fn Page.type_keys(mut p: Page, text: str)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls }
+    fails { http.WsConnError, std.json.Bad, Failed }
+{
+    for i in 0..text.len() {
+        let key = quoted(text[i..i + 1])
+        let _ = p.call("Input.dispatchKeyEvent", "{\"type\":\"keyDown\",\"key\":${key},\"text\":${key}}")?
+        let _ = p.call("Input.dispatchKeyEvent", "{\"type\":\"keyUp\",\"key\":${key}}")?
+    }
+}
+
+/// Puts `text` into the focused element in one go, as a paste does.
+pub fn Page.insert(mut p: Page, text: str)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls }
+    fails { http.WsConnError, std.json.Bad, Failed }
+{
+    let _ = p.call("Input.insertText", std.json.encode(Text { text: text.clone() }))?
+}
