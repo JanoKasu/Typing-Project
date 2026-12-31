@@ -60,6 +60,10 @@ window.addEventListener("load", () => {
         assert(doc.querySelectorAll('#card-model [data-role="graph"] circle').length === 30, "Show model graph nodes");
         assert(doc.querySelectorAll('#card-model [data-role="graph"] line').length === 60, "Show model graph connections");
         assert(/^\d+%$/.test(read("#match-score")), "Show a model match score");
+        type("he");
+        const forwardScore = read("#match-score");
+        type("eh");
+        assert(forwardScore !== "0%" && read("#match-score") === forwardScore, "Score a pair and its reverse the same");
         assert(read("#gutenberg-status") === "TRAINED", "Mark the saved model as trained");
         assert(read("#gutenberg-summary").includes("5 public-domain Project Gutenberg books"), "Show model provenance");
         assert(app.localStorage.length === 0, "Do not store input");

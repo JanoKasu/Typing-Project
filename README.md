@@ -12,7 +12,6 @@ analysis happens in your browser; no text is uploaded or saved.
 - `data/generated/` contains frequency and graph exports from custom
   experiments.
 - `tests/` contains Python checks; `web/tests/` contains browser checks.
-- `scripts/` contains experimental command-line prototypes.
 
 ## Run and deploy
 
@@ -72,3 +71,13 @@ prototype is optional and uses the same reader and optimizer.
 ```text
 python -m unittest discover -s tests -p "test_*.py"
 ```
+
+The browser checks can also run from the command line:
+
+```text
+python -m pip install playwright
+python -m playwright install chromium
+python tests/browser_check.py
+```
+
+GitHub Actions runs both sets of checks on every push.

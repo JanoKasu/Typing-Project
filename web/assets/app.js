@@ -288,9 +288,10 @@ function sortedPairs(digrams) {
 const sum = (values) => [...values].reduce((total, value) => total + value, 0);
 
 // Cosine similarity between two pair-frequency distributions, in the range 0..1.
+// Each map stores a pair in whichever order it was first seen, so look up both.
 function similarity(a, b) {
   let dot = 0;
-  for (const [pair, count] of a) dot += count * (b.get(pair) || 0);
+  for (const [pair, count] of a) dot += count * (b.get(pair) || b.get(pair[1] + pair[0]) || 0);
   const magnitude = (map) => Math.sqrt(sum([...map.values()].map((count) => count * count)));
   const denominator = magnitude(a) * magnitude(b);
   return denominator ? dot / denominator : 0;
@@ -383,36 +384,6 @@ function updateMatch(you) {
   if (percent !== null) {
     matchScore.classList.remove("score-pop");
     requestAnimationFrame(() => matchScore.classList.add("score-pop"));
-  }
-}
-
-function renderGraph(monograms, pairs) {
-  const nodes = [...monograms.keys()].sort();
-  graph.replaceChildren();
-  graph.toggleAttribute("hidden", nodes.length === 0);
-  graphEmpty.hidden = nodes.length > 0;
-  if (!nodes.length) return;
-
-  graph.setAttribute("aria-label", `Character relationship graph with ${nodes.length} characters and ${pairs.filter(([pair]) => pair[0] !== pair[1]).length} connections.`);
-  const positions = new Map(nodes.map((node, index) => {
-    const angle = 2 * Math.PI * index / nodes.length - Math.PI / 2;
-    return [node, [220 + 145 * Math.cos(angle), 180 + 145 * Math.sin(angle)]];
-  }));
-  const maxWeight = pairs.length ? pairs[0][1] : 1;
-  for (const [pair, weight] of pairs) {
-    if (pair[0] === pair[1]) continue;
-    const [x1, y1] = positions.get(pair[0]);
-    const [x2, y2] = positions.get(pair[1]);
-    graph.append(svgElement("line", { x1, y1, x2, y2, "stroke-width": 0.8 + 4 * weight / maxWeight, class: "graph-edge" }));
-  }
-  for (const node of nodes) {
-    const [cx, cy] = positions.get(node);
-    const group = svgElement("g", {});
-    group.append(svgElement("circle", { cx, cy, r: 12, class: "graph-node" }));
-    const label = svgElement("text", { x: cx, y: cy, "text-anchor": "middle", "dominant-baseline": "central", class: "graph-label" });
-    label.textContent = node;
-    group.append(label);
-    graph.append(group);
   }
 }
 
