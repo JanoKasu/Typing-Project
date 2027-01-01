@@ -118,12 +118,18 @@ pub fn draw_board(s: State, mut v: web.View<Msg>) {
     let spots = s.spots()
     let order = keystroke.keys_by_slot(s.shown_slots())
     draw_switch(s, mut v)
-    v.div(class: "board", role: "group", label: "Keyboard") { v =>
+    if s.replay is .Some(r) && r.step() < 3 {
+        v.div(class: "board", key: "spaces", role: "img", label: "Which key is likeliest to go in each space") { v => draw_spaces(s, r, mut v) }
+        draw_replay(r, mut v)
+        return
+    }
+    v.div(class: "board", key: "board", role: "group", label: "Keyboard") { v =>
         for key in order {
             let name = keystroke.key_name(key)
             let id = "key-${key}"
             let used = s.chars[key] > 0
-            v.button_with(id, .Pick(key), class: if used { "cap used" } else { "cap" }, label: name) { v =>
+            let swapping = if s.replay is .Some(r) { r.is_swapping(key) } else { false }
+            v.button_with(id, .Pick(key), class: if swapping { "cap swapping" } else if used { "cap used" } else { "cap" }, label: name) { v =>
                 v.aria(.Pressed(s.picked == .Some(key)))
                 v.attr("style", "left:${fixed(spots[key * 2] / WIDTH * 100.0, 2)}%;top:${fixed(spots[key * 2 + 1] / HEIGHT * 100.0, 2)}%")
             }
@@ -133,7 +139,8 @@ pub fn draw_board(s: State, mut v: web.View<Msg>) {
             draw_threads(s, spots, mut v)
             for key in 0..keystroke.KEY_COUNT {
                 let id = "name-${key}"
-                let class = if s.picked == .Some(key) { "picked" } else if s.chars[key] > 0 { "used" } else { "" }
+                let swapping = if s.replay is .Some(r) { r.is_swapping(key) } else { false }
+                let class = if swapping || s.picked == .Some(key) { "picked" } else if s.chars[key] > 0 { "used" } else { "" }
                 v.el("text", key: id, class: class) { v =>
                     v.attr("x", fixed(spots[key * 2] + 10.0, 1))
                     v.attr("y", fixed(spots[key * 2 + 1] + 27.0, 1))

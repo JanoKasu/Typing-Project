@@ -1,61 +1,98 @@
-/// Watching the optimizer work: its winning search, played back on the keyboard.
+/// Watching the optimizer work: the search that won, played back one step at a time.
 namespace app
 
-/// How long the whole replay takes.
-pub const REPLAY_MS: f64 = 6000.0
-const CHART_W: f64 = 600.0
-const CHART_H: f64 = 90.0
+/// How long each step stays on screen, in milliseconds.
+const START_MS: f64 = 1800.0
+const ODDS_MS: f64 = 4800.0
+const PLACE_MS: f64 = 1800.0
+/// Each swap takes this long, or less when there are too many to fit in `SWAPS_MS`.
+const SWAP_MS: f64 = 1100.0
+const SWAPS_MS: f64 = 5000.0
 
-/// The first moment is QWERTY, for comparison. The search itself does not start from it.
+const SOURCE: str = "https://github.com/JanoKasu/Typing-Project/blob/main/core/optimize.blood"
+
+/// One step of the search: its name, and the lines of `core/optimize.blood` that do it, each
+/// after a note on what it does. Building the site fails if that file no longer has them.
+pub struct Step {
+    pub name: str
+    pub code: Vec<(str, str)>
+}
+
+pub fn steps() -> Vec<Step> {
+    let balance = ("Balance the odds: one key to a space, one space to a key", "sinkhorn(mut place)")
+    [
+        Step { name: "Start open", code: [
+            ("Give every key almost the same odds for every space", "for i in 0..CELLS { place[i] = std.f64.exp(0.1 * rng.normal()) }"),
+            balance.clone(),
+        ] },
+        Step { name: "Shift the odds", code: [
+            ("Work out how much effort each key would add in each space", "p.gradient(place, mut grad)"),
+            ("Raise the odds where that is low, and cut them where it is high", "for i in 0..CELLS { place[i] = place[i] * std.f64.exp(-rate * (grad[i] - mean)) }"),
+            balance.clone(),
+        ] },
+        Step { name: "Pick spaces", code: [
+            ("Find the best odds among the keys and spaces left", "if !taken[s] && v > best {"),
+            ("Give that key that space", "slots[best_key] = best_slot"),
+            ("Close the space to other keys", "taken[best_slot] = true"),
+        ] },
+        Step { name: "Try swaps", code: [
+            ("Trade two keys", "swap(mut slots, i, j)"),
+            ("Work out the new effort", "let cost = p.cost(slots)"),
+            ("Keep the trade only if the effort went down", "if cost < best - LEAST_GAIN {"),
+        ] },
+    ]
+}
+
 @derive(Eq, Show, Default, web.Wire)
 pub struct Replay {
-    /// Where every key is at each moment, one moment after another.
-    pub spots: Vec<f64>
-    /// Percent less effort than QWERTY at each moment.
+    /// For each place at each moment, the likeliest key and its odds. One moment after another.
+    pub leads: Vec<u64>
+    pub odds: Vec<f64>
+    /// Percent less effort than QWERTY at each moment, and then after each swap.
     pub saved: Vec<f64>
-    /// How far the keys have travelled by each moment, so that the pace follows what is seen.
-    pub travel: Vec<f64>
-    /// The first moment that swaps keys.
-    pub swaps_from: u64
-    /// The moment showing now. Between two moments, the keys are between their places.
-    pub at: f64
+    /// The keys in the order they get a place, and the layout that makes.
+    pub order: Vec<u64>
+    pub rounded: Vec<u64>
+    /// The keys that trade places, two for each swap.
+    pub swaps: Vec<u64>
     /// How long it has played, in milliseconds.
     pub played: f64
     pub playing: bool
 }
 
-pub fn Replay.last(r: Replay) -> f64 { (r.saved.len() - 1).to_f64() }
+/// What the replay shows at one point in time.
+@derive(Eq, Show)
+pub enum Scene {
+    /// The odds at a moment. The first step shows only moment 0.
+    Odds { moment: u64 }
+    /// This many keys have their place.
+    Placing { count: u64 }
+    /// Swap number `swap`, from 0, is `part` of the way through.
+    Swapping { swap: u64, part: f64 }
+    Done
+}
 
 /// Solves for the text again, keeping every step to play back.
 pub fn State.watch(mut s: State) {
     if s.counts().total_pairs() == 0 { return }
-    let places: Vec<f64> = []
-    for slot in 0..keystroke.KEY_COUNT {
-        let (x, y) = slot_spot(slot)
-        places.push(x)
-        places.push(y)
-    }
     let problem = keystroke.Problem.new(s.counts())
-    let (slots, moments) = problem.watch(places)
+    let (slots, t) = problem.watch()
     let start = problem.cost(keystroke.qwerty_slots())
-    let r = Replay { spots: settled(keystroke.qwerty_slots()), saved: [0.0], travel: [0.0], swaps_from: 0, at: 0.0, played: 0.0, playing: !s.still }
-    for m in moments {
-        let before = r.spots.len() - m.at.len()
-        let sum: f64 = 0.0
-        for i in 0..m.at.len() {
-            let gap = m.at[i] - r.spots[before + i]
-            sum += gap * gap
-        }
-        for x in m.at { r.spots.push(x) }
-        // The square favors a few keys going far, as in a swap. The 1 keeps still moments from taking no time.
-        r.travel.push(r.travel[r.travel.len() - 1] + (sum / keystroke.KEY_COUNT.to_f64()).sqrt() + 1.0)
-        if m.swaps && r.swaps_from == 0 { r.swaps_from = r.saved.len() }
+    let r = Replay { order: t.order.clone(), rounded: t.rounded.clone(), playing: !s.still, ..Replay.default() }
+    for m in t.moments {
+        for key in m.leads { r.leads.push(key) }
+        for x in m.odds { r.odds.push(x) }
         r.saved.push((1.0 - m.cost / start) * 100.0)
     }
-    if r.swaps_from == 0 { r.swaps_from = r.saved.len() }
+    for x in t.swaps {
+        r.swaps.push(x.a)
+        r.swaps.push(x.b)
+        r.saved.push((1.0 - x.cost / start) * 100.0)
+    }
     s.slots = move slots
     s.waiting = false
     s.board = .Yours
+    s.picked = .None
     s.moved = 1.0
     s.replay = .Some(move r)
 }
@@ -64,15 +101,46 @@ pub fn State.is_playing(s: State) -> bool {
     if s.replay is .Some(r) { r.playing } else { false }
 }
 
-/// The moment to show after `part` of the replay's time. It starts slowly, speeds up, and
-/// slows down again at the end.
-pub fn Replay.moment_at(r: Replay, part: f64) -> f64 {
-    if part >= 1.0 { return r.last() }
-    let eased = part * part * (3.0 - 2.0 * part)
-    let gone = eased * r.travel[r.travel.len() - 1]
-    let i: u64 = 1
-    while r.travel[i] < gone { i += 1 }
-    (i - 1).to_f64() + (gone - r.travel[i - 1]) / (r.travel[i] - r.travel[i - 1])
+priv fn Replay.swap_count(r: Replay) -> u64 { r.swaps.len() / 2 }
+
+priv fn Replay.moments(r: Replay) -> u64 { r.leads.len() / keystroke.KEY_COUNT }
+
+priv fn Replay.swap_ms(r: Replay) -> f64 {
+    std.f64.min(SWAP_MS, SWAPS_MS / std.f64.max(1.0, r.swap_count().to_f64()))
+}
+
+pub fn Replay.length(r: Replay) -> f64 {
+    START_MS + ODDS_MS + PLACE_MS + r.swap_ms() * r.swap_count().to_f64()
+}
+
+/// Starts slowly, speeds up, and slows down again at the end.
+pub fn eased(part: f64) -> f64 { part * part * (3.0 - 2.0 * part) }
+
+pub fn Replay.scene(r: Replay) -> Scene {
+    let t = r.played
+    if t >= r.length() { return .Done }
+    if t < START_MS { return .Odds { moment: 0 } }
+    t -= START_MS
+    if t < ODDS_MS { return .Odds { moment: (eased(t / ODDS_MS) * (r.moments() - 1).to_f64() + 0.5).to_u64() } }
+    t -= ODDS_MS
+    if t < PLACE_MS || r.swap_count() == 0 {
+        // Leave a little time at the end to see them all placed.
+        let part = std.f64.min(1.0, t / (PLACE_MS * 0.8))
+        return .Placing { count: (eased(part) * keystroke.KEY_COUNT.to_f64()).to_u64() }
+    }
+    t -= PLACE_MS
+    let swap = std.num.min((t / r.swap_ms()).to_u64(), r.swap_count() - 1)
+    .Swapping { swap, part: std.f64.min(1.0, t / r.swap_ms() - swap.to_f64()) }
+}
+
+/// Which step is showing, from 0. All of them are over when this is `steps().len()`.
+pub fn Replay.step(r: Replay) -> u64 {
+    match r.scene() {
+        .Odds { .. } => if r.played < START_MS { 0 } else { 1 },
+        .Placing { .. } => 2,
+        .Swapping { .. } => 3,
+        .Done => 4,
+    }
 }
 
 /// Moves the replay along by `ms` milliseconds.
@@ -80,9 +148,8 @@ pub fn State.play_on(mut s: State, ms: f64) {
     let .Some(r) = s.replay else { return }
     if !r.playing { return }
     let next = r.clone()
-    next.played = std.f64.min(REPLAY_MS, r.played + ms)
-    next.at = r.moment_at(next.played / REPLAY_MS)
-    next.playing = next.played < REPLAY_MS
+    next.played = std.f64.min(r.length(), r.played + ms)
+    next.playing = next.played < r.length()
     s.replay = .Some(move next)
 }
 
@@ -90,80 +157,145 @@ pub fn State.play_on(mut s: State, ms: f64) {
 pub fn State.play_or_pause(mut s: State) {
     let .Some(r) = s.replay else { return }
     let next = r.clone()
-    if r.at >= r.last() {
-        next.at = 0.0
-        next.played = 0.0
-    }
+    if r.played >= r.length() { next.played = 0.0 }
     next.playing = !r.playing
     s.replay = .Some(move next)
 }
 
+/// The layout after the first `count` swaps.
+pub fn Replay.slots_after(r: Replay, count: u64) -> Vec<u64> {
+    let slots = r.rounded.clone()
+    for i in 0..count {
+        let a = r.swaps[i * 2]
+        let b = r.swaps[i * 2 + 1]
+        let held = slots[a]
+        slots[a] = slots[b]
+        slots[b] = held
+    }
+    slots
+}
+
 /// Where the keys are in the replay: left then top, in the order of `KEYS`.
 pub fn Replay.now(r: Replay) -> Vec<f64> {
-    let size = keystroke.KEY_COUNT * 2
-    let from = r.at.to_u64()
-    let to = std.num.min(from + 1, r.saved.len() - 1)
-    let part = r.at - from.to_f64()
-    let out: Vec<f64> = []
-    for i in 0..size { out.push(std.f64.lerp(r.spots[from * size + i], r.spots[to * size + i], part)) }
-    out
+    match r.scene() {
+        .Odds { .. } => settled(r.rounded),
+        .Placing { .. } => settled(r.rounded),
+        .Done => settled(r.slots_after(r.swap_count())),
+        .Swapping { swap, part } => {
+            let from = settled(r.slots_after(swap))
+            let to = settled(r.slots_after(swap + 1))
+            // Wait a moment first, so the two keys can be seen before they move.
+            let gone = eased(std.f64.clamp((part - 0.25) / 0.5, 0.0, 1.0))
+            let out: Vec<f64> = []
+            for i in 0..from.len() { out.push(std.f64.lerp(from[i], to[i], gone)) }
+            out
+        }
+    }
+}
+
+/// Whether `key` is trading places right now.
+pub fn Replay.is_swapping(r: Replay, key: u64) -> bool {
+    match r.scene() {
+        .Swapping { swap, .. } => r.swaps[swap * 2] == key || r.swaps[swap * 2 + 1] == key,
+        _ => false,
+    }
 }
 
 /// What is happening at this moment, in words.
 pub fn Replay.story(r: Replay) -> str {
-    let i = (r.at + 0.5).to_u64()
-    if i == 0 { return "This is QWERTY, to compare with." }
-    if r.at >= r.last() { return "Done. This was the best of ${(keystroke.Search {}).restarts} tries, each from a different start." }
-    if i >= r.swaps_from { return "Swap ${i - r.swaps_from + 1} of ${r.saved.len() - r.swaps_from}. Two keys trade places whenever that lowers the effort." }
-    if i + 1 == r.swaps_from { return "Every key takes the place it leans toward most." }
-    let step = (i - 1) * keystroke.STEPS_PER_MOMENT
-    if step == 0 { return "Every key starts undecided, so they all gather in the middle." }
-    "Step ${step} of ${(keystroke.Search {}).steps}. Each key drifts toward the places that suit your text."
+    match r.scene() {
+        .Odds { .. } if r.step() == 0 => "Any key could still go anywhere. Each space shows its likeliest key, and fills up as the odds of that key rise.",
+        .Odds { moment } => "Round ${moment * keystroke.STEPS_PER_MOMENT} of ${(keystroke.Search {}).steps}. Keys become likelier to go where they would lower the effort, given where the others may go.",
+        .Placing { count } => "${count} of ${keystroke.KEY_COUNT} keys placed. The surest key takes its space first, then the next surest, until the keyboard is full.",
+        .Swapping { swap, .. } => "“${keystroke.key_name(r.swaps[swap * 2])}” and “${keystroke.key_name(r.swaps[swap * 2 + 1])}” trade places. Every pair of keys is tried, and only trades that lower the effort are kept. This is number ${swap + 1} of ${r.swap_count()}.",
+        .Done if r.swap_count() == 0 => "Done. Every pair of keys was tried, and no swap lowered the effort. ${best_of()}",
+        .Done => "Done. No other swap lowers the effort. ${best_of()}",
+    }
 }
 
-priv fn Replay.score(r: Replay) -> str {
-    let saved = r.saved[(r.at + 0.5).to_u64()]
-    "${whole(saved)}% ${if saved < 0.0 { "more" } else { "less" }} effort than QWERTY"
+priv fn best_of() -> str { "The search runs ${(keystroke.Search {}).restarts} times from different starts, and this is the best run." }
+
+/// Percent less effort than QWERTY, if the search stopped here.
+pub fn Replay.saved_now(r: Replay) -> f64 {
+    match r.scene() {
+        .Odds { moment } => r.saved[moment],
+        .Placing { .. } => r.saved[r.moments() - 1],
+        .Swapping { swap, part } => r.saved[r.moments() - 1 + swap + (if part < 0.75 { 0 } else { 1 })],
+        .Done => r.saved[r.saved.len() - 1],
+    }
+}
+
+/// The spaces of the keyboard while keys are still undecided.
+pub fn draw_spaces(s: State, r: Replay, mut v: web.View<Msg>) {
+    let (moment, count): (u64, u64) = match r.scene() {
+        .Odds { moment } => (moment, 0),
+        .Placing { count } => (r.moments() - 1, count),
+        _ => return,
+    }
+    for slot in 0..keystroke.KEY_COUNT {
+        let at = moment * keystroke.KEY_COUNT + slot
+        let key = r.leads[at]
+        let odds = r.odds[at]
+        let placed = false
+        for i in 0..count {
+            if r.rounded[r.order[i]] == slot {
+                key = r.order[i]
+                placed = true
+            }
+        }
+        let (x, y) = slot_spot(slot)
+        let used = s.chars[key] > 0
+        let id = "space-${slot}"
+        v.div(key: id, class: if placed && used { "space cap used" } else if placed { "space cap" } else { "space" }) { v =>
+            v.attr("style", "left:${fixed(x / WIDTH * 100.0, 2)}%;top:${fixed(y / HEIGHT * 100.0, 2)}%;--odds:${fixed(odds * 100.0, 0)}%")
+        }
+    }
+    v.el("svg", decorative: true) { v =>
+        v.attr("viewBox", "0 0 ${fixed(WIDTH, 0)} ${fixed(HEIGHT, 0)}")
+        for slot in 0..keystroke.KEY_COUNT {
+            let key = r.leads[moment * keystroke.KEY_COUNT + slot]
+            for i in 0..count {
+                if r.rounded[r.order[i]] == slot { key = r.order[i] }
+            }
+            let (x, y) = slot_spot(slot)
+            let id = "lead-${slot}"
+            v.el("text", key: id, class: if s.chars[key] > 0 { "used" } else { "" }) { v =>
+                v.attr("x", fixed(x + 10.0, 1))
+                v.attr("y", fixed(y + 27.0, 1))
+                v.text(keystroke.key_name(key))
+            }
+        }
+    }
 }
 
 pub fn draw_replay(r: Replay, mut v: web.View<Msg>) {
-    let low: f64 = 0.0
-    let high: f64 = 1.0
-    for x in r.saved {
-        low = std.f64.min(low, x)
-        high = std.f64.max(high, x)
-    }
-    let height: fn(f64, f64, f64) -> f64 = { x, low, high => 6.0 + (CHART_H - 12.0) * (high - x) / (high - low) }
-    let line = ""
-    for i in 0..r.saved.len() {
-        line.push("${if i == 0 { "M" } else { "L" }}${fixed(i.to_f64() / r.last() * CHART_W, 1)} ${fixed(height(r.saved[i], low, high), 1)}")
-    }
+    let now = r.step()
+    let all = steps()
+    let saved = r.saved_now()
     v.div(class: "replay", role: "group", label: "Optimizer replay") { v =>
-        v.div(class: "scores") { v =>
-            v.cls_text("strong", "", r.score())
-            v.span { v => v.text("if it stopped here") }
-        }
-        v.el("svg", decorative: true) { v =>
-            v.attr("viewBox", "0 0 ${fixed(CHART_W, 0)} ${fixed(CHART_H, 0)}")
-            v.attr("preserveAspectRatio", "none")
-            v.el("line", class: "zero") { v =>
-                v.attr("x1", "0")
-                v.attr("x2", fixed(CHART_W, 0))
-                v.attr("y1", fixed(height(0.0, low, high), 1))
-                v.attr("y2", fixed(height(0.0, low, high), 1))
+        v.ol(class: "stages") { v =>
+            for i in 0..all.len() {
+                v.li(class: if i < now { "past" } else if i == now { "now" } else { "" }) { v =>
+                    if i == now { v.attr("aria-current", "step") }
+                    v.text(all[i].name)
+                }
             }
-            v.el("path") { v => v.attr("d", line) }
-            v.el("line", class: "now") { v =>
-                v.attr("x1", fixed(r.at / r.last() * CHART_W, 1))
-                v.attr("x2", fixed(r.at / r.last() * CHART_W, 1))
-                v.attr("y1", "0")
-                v.attr("y2", fixed(CHART_H, 0))
+        }
+        v.cls_text("p", "about", r.story())
+        v.cls_text("p", "saved", "${if now == all.len() { "With this layout" } else { "If the search stopped here" }}, your text would take ${whole(saved)}% ${if saved < 0.0 { "more" } else { "less" }} effort than on QWERTY.")
+        // The last step's code stays up once it is over.
+        v.el("pre") { v =>
+            v.el("code") { v =>
+                for (note, line) in all[std.num.min(now, all.len() - 1)].code {
+                    v.span(class: "note") { v => v.text("// ${note}\n") }
+                    v.text("${line}\n")
+                }
             }
         }
         v.div(class: "tools") { v =>
-            v.button("play", if r.playing { "Pause" } else if r.at >= r.last() { "Play again" } else { "Play" }, .Play)
+            v.button("play", if r.playing { "Pause" } else if now == all.len() { "Play again" } else { "Play" }, .Play)
             v.button("leave", "Close", .Leave)
+            v.link(SOURCE) { v => v.text("See this code in full") }
         }
-        v.cls_text("p", "about", r.story())
     }
 }

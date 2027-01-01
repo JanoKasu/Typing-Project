@@ -17,8 +17,8 @@ text is analyzed in your browser and is never uploaded or saved.
 
 - **An optimizer that runs as you type.** It places all 30 keys at once with gradient
   descent, then polishes the result with swaps ([`core/optimize.blood`](core/optimize.blood)).
-  Press **Watch the optimizer work** to replay the search, step by step
-  ([`app/replay.blood`](app/replay.blood)).
+  Press **Watch the optimizer work** to replay the search step by step, beside the lines
+  of code that do it ([`app/replay.blood`](app/replay.blood)).
 - **Pictures drawn from scratch.** The saved picture is drawn pixel by pixel, letters
   included, by a small drawing surface in Blood ([`app/canvas.blood`](app/canvas.blood)).
 - **A model from real books.** Training reads 60 openly licensed books from 2014 to 2025

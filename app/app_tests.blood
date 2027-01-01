@@ -120,47 +120,30 @@ test "the page draws with text, without it and with one letter" {
     }
 }
 
-/// Plays the replay to its end, as the browser does frame by frame.
-priv fn finish_replay(mut t: web.TestApp<State, Msg>) {
+test "the replay goes through every step and ends on the text's own layout" {
+    let t = web.TestApp.new(app(), model())?
+    t.send(.Watch)
+    let seen: Vec<u64> = []
     for _ in 0..3000 {
-        if t.state().is_playing() { t.send(.Frame(16.0)) }
+        let .Some(r) = t.state().replay else { assert false; return }
+        if seen.is_empty() || seen[seen.len() - 1] != r.step() { seen.push(r.step()) }
+        if r.playing { t.send(.Frame(16.0)) }
     }
-}
-
-test "the replay starts on QWERTY and ends on the text's own layout" {
-    let t = web.TestApp.new(app(), model())?
-    let qwerty = t.state().spots()
-    t.send(.Watch)
-    assert t.state().is_playing()
-    assert t.state().spots() == qwerty
-    finish_replay(mut t)
-    let .Some(r) = t.state().replay else { assert false; return }
-    assert r.at == r.last()
+    assert seen == [0, 1, 2, 3, 4]
+    assert !t.state().is_playing()
     assert t.state().spots() == settled(t.state().slots)
-    assert r.story().starts_with("Done.")
-    let end = r.saved[r.saved.len() - 1]
-    let gap = end - t.state().saved(t.state().slots)
-    assert gap < 0.000001 && gap > -0.000001
     assert t.state().slots == keystroke.Problem.new(t.state().counts()).solve()
+    let .Some(r) = t.state().replay else { assert false; return }
+    let gap = r.saved_now() - t.state().saved(t.state().slots)
+    assert gap < 0.000001 && gap > -0.000001
+    assert r.story().starts_with("Done.")
 }
 
-test "the replay starts slowly, speeds up and slows down" {
-    let t = web.TestApp.new(app(), model())?
-    t.send(.Watch)
-    let .Some(r) = t.state().replay else { assert false; return }
-    // How far the keys have gone after each part of the time.
-    let gone: fn(Replay, f64) -> f64 = { r, part =>
-        let at = r.moment_at(part)
-        let i = at.to_u64()
-        if i + 1 >= r.travel.len() { r.travel[i] } else { std.f64.lerp(r.travel[i], r.travel[i + 1], at - i.to_f64()) }
-    }
-    let first = gone(r, 0.1)
-    let middle = gone(r, 0.55) - gone(r, 0.45)
-    let last = gone(r, 1.0) - gone(r, 0.9)
-    assert r.moment_at(0.0) == 0.0
-    assert r.moment_at(1.0) == r.last()
-    assert middle > 3.0 * first
-    assert middle > 3.0 * last
+test "the odds shift slowly, then faster, then slowly" {
+    assert eased(0.0) == 0.0
+    assert eased(1.0) == 1.0
+    assert eased(0.55) - eased(0.45) > 3.0 * eased(0.1)
+    assert eased(0.55) - eased(0.45) > 3.0 * (1.0 - eased(0.9))
 }
 
 test "the replay can be paused, played again and left" {
@@ -168,15 +151,15 @@ test "the replay can be paused, played again and left" {
     t.send(.Watch)
     t.send(.Play)
     assert !t.state().is_playing()
-    let held = t.state().spots()
+    let held = t.state().replay.clone()
     t.send(.Frame(500.0))
-    assert t.state().spots() == held
+    assert t.state().replay == held
     t.send(.Play)
-    t.send(.Frame(REPLAY_MS))
+    t.send(.Frame(60000.0))
     assert !t.state().is_playing()
-    assert t.state().replay is .Some(r) && r.at == r.last()
+    assert t.state().replay is .Some(r) && r.scene() == .Done
     t.send(.Play)
-    assert t.state().replay is .Some(r) && r.at == 0.0
+    assert t.state().replay is .Some(r) && r.played == 0.0
     t.send(.Leave)
     assert t.state().replay is .None
     t.send(.Watch)
