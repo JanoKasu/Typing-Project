@@ -1,0 +1,66 @@
+namespace study
+
+priv fn near(a: f64, b: f64) -> bool { a - b < 0.000001 && b - a < 0.000001 }
+
+test "least squares finds the numbers behind a result" {
+    let rows: Vec<Vec<f64>> = [[1.0, 0.0, 2.0], [1.0, 1.0, 0.0], [1.0, 2.0, 1.0], [1.0, 3.0, 5.0], [1.0, 5.0, 3.0]]
+    let results: Vec<f64> = []
+    for r in rows { results.push(4.0 + 3.0 * r[1] - 2.0 * r[2]) }
+    let fit = least_squares(rows, results)?
+    assert near(fit.sizes[0], 4.0) && near(fit.sizes[1], 3.0) && near(fit.sizes[2], -2.0)
+    assert near(fit.margins[1], 0.0)
+    assert near(fit.explained, 1.0)
+}
+
+test "columns that repeat each other are refused" {
+    let refused = try { let _ = least_squares([[1.0, 2.0], [2.0, 4.0], [3.0, 6.0]], [1.0, 2.0, 3.0])?; false } catch { Tangled { .. } => true }
+    assert refused
+}
+
+/// A log with one key on each line, 100 ms apart.
+priv fn log(sentence: str, keys: Vec<str>) -> str {
+    let out = "PARTICIPANT_ID\tTEST_SECTION_ID\tSENTENCE\tUSER_INPUT\tKEYSTROKE_ID\tPRESS_TIME\tRELEASE_TIME\tLETTER\tKEYCODE\n"
+    for i in 0..keys.len() { out.push("7\t1\t${sentence}\t${sentence}\t${i}\t${1000 + i * 100}\t${1050 + i * 100}\t${keys[i]}\t0\n") }
+    out
+}
+
+test "only words typed right the first time are timed" {
+    let t = read_typist(log("The cat sat", ["SHIFT", "T", "h", "e", " ", "c", "a", "BKSP", "a", "t", " ", "s", "a", "t"]))
+    // "Th" waits for Shift, and "cat" was corrected. That leaves "he", "sa" and "at".
+    assert t.gaps == [100, 100, 100]
+    assert t.fixes == 1
+    assert t.typed == 10
+    assert t.pairs[0] == 7 * keystroke.KEY_COUNT + 4
+    assert read_typist(log("cat", ["c", "t", "a"])).gaps.is_empty()
+    // Too few pairs to judge a typist by.
+    assert t.pace() is .None
+}
+
+test "pairs are described by hand, rows and finger" {
+    // QWERTY slots: q 0, r 3, t 4, f 13, j 16, c 22.
+    assert demands(13, 16) == (false, 0, false)
+    assert demands(13, 13) == (false, 0, false)
+    assert demands(0, 22) == (true, 2, false)
+    assert demands(4, 13) == (true, 1, true)
+}
+
+test "the costs of a pair follow what it asks of the hands" {
+    for a in 0..keystroke.KEY_COUNT {
+        for b in 0..keystroke.KEY_COUNT {
+            let (one_hand, rows, one_finger) = demands(a, b)
+            let cost: f64 = 0.0
+            if one_hand { cost += keystroke.SAME_HAND + keystroke.PER_ROW * rows.to_f64() }
+            if one_finger { cost += keystroke.SAME_FINGER }
+            assert keystroke.travel_cost(a, b) == cost
+        }
+    }
+}
+
+test "the favourite key costs least" {
+    let costs = reaches(3.0)
+    assert costs.len() == 15
+    assert costs[8] == 1.0
+    for i in 0..15 { assert costs[i] >= 1.0 }
+    // The inner column costs more than the average of its row.
+    assert costs[9] > (costs[5] + costs[6] + costs[7] + costs[8]) / 4.0
+}

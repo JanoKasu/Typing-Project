@@ -4,46 +4,46 @@
   "keys": "abcdefghijklmnopqrstuvwxyz,./;",
   "layout": [
     [
-      "k",
-      "g",
+      "j",
       "p",
+      "o",
       "u",
-      "y",
-      "m",
+      ",",
+      "v",
       "l",
-      "c",
+      "r",
       "f",
-      "v"
+      "b"
     ],
     [
+      "g",
       "h",
       "a",
-      "i",
       "e",
-      "o",
-      "r",
+      "i",
+      "d",
       "t",
-      "s",
       "n",
-      "d"
+      "s",
+      "c"
     ],
     [
-      "/",
-      "j",
-      ",",
-      ".",
+      "k",
       ";",
-      "x",
-      "w",
-      "b",
+      ".",
+      "y",
+      "/",
       "q",
-      "z"
+      "m",
+      "w",
+      "z",
+      "x"
     ]
   ],
   "metrics": {
-    "optimizedCost": 2.491898566822943,
-    "qwertyCost": 4.311094993959706,
-    "improvement": 0.42198013026519876,
+    "optimizedCost": 13.750928117677676,
+    "qwertyCost": 22.5869324081851,
+    "improvement": 0.39119983762405086,
     "characters": 55263505,
     "uniqueDigrams": 465
   },

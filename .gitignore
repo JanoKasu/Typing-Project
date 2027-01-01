@@ -5,6 +5,9 @@ target/
 # Downloaded books
 data/corpus/
 
+# Downloaded typing studies
+data/study/
+
 # Editors and local settings
 .vscode/
 .env

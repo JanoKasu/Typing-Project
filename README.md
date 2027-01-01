@@ -23,7 +23,9 @@ text is analyzed in your browser and is never uploaded or saved.
   included, by a small drawing surface in Blood ([`app/canvas.blood`](app/canvas.blood)).
 - **A model from real books.** Training reads 60 openly licensed books from 2014 to 2025
   and counts 55,263,505 characters ([`train/`](train/main.blood)).
-- **One language throughout.** The training, the page, its server and its tests,
+- **Finger effort measured, not guessed.** A study of 10,165 typing logs and a survey of key
+  comfort sets the optimizer's weights ([`docs/finger-effort.md`](docs/finger-effort.md)).
+- **One language throughout.** The training, the study, the page, its server and its tests,
   including the one that drives a real browser, are all written in Blood.
 
 Keystroke is written in [Blood](https://github.com/anomalyco/blood). The page is
@@ -39,6 +41,7 @@ JavaScript runtime.
 | `app/` | The interactive page, compiled to WebAssembly |
 | `site/` | The static page around it, its styles, and the build program |
 | `train/` | The program that trains the model |
+| `study/` | The program that measures the finger effort weights |
 | `data/model.json` | The trained model |
 | `serve/` | A local web server for the built site |
 | `browser/` | A check that drives the finished site in Chrome |
@@ -104,6 +107,15 @@ a collection of openly licensed writing, at one fixed revision. The first run do
 that appears in several books counts once. GitHub Actions repeats the training when
 `train/` changes.
 
+## Measure finger effort
+
+```text
+blood run --release study.main
+```
+
+This downloads about 2 GB with `git` and `curl` into `data/study/`, measures the weights in
+`core/optimize.blood` again, and fails if they no longer match.
+
 ## How it works
 
 Letters are lowercased, and only ASCII letters and `,./;` are counted. Other
@@ -114,15 +126,16 @@ pairs you use more and less compare each pair's share of your text with its shar
 the books, or of your second text.
 
 The optimizer gives every key a slot on a 3 by 10 grid. It lowers a cost made of
-finger travel between common pairs and the effort of reaching each slot, using
+finger travel between common pairs and the effort of pressing each slot, using
 gradient descent over a relaxed assignment and then pairwise swaps.
 
-The effort of a slot is higher off the home row (1 for the top row, 1.5 for the bottom)
-and for outer fingers (from 0.1 for an index finger to 1 for a little finger). Travel is
-0.1 when a pair alternates hands. Otherwise it is the distance in keys, plus 2 when one
-finger types both. Each is weighted by how often the key or pair occurs, and effort
-counts three times. These costs are set by hand, not measured from people typing, so
-they compare layouts and do not predict typing speed.
+Changing hands is free. Staying on one hand costs 8, plus 6 for each row crossed, plus 15 if
+one finger types both keys. Those are milliseconds, measured from about a million pairs typed
+by 3,696 practiced typists. Speed hardly differs from key to key, so the cost of pressing each
+key comes from a study of which keys people find comfortable. Each cost is weighted by how
+often the key or pair occurs. A few choices are still judgment, and the scores compare layouts
+rather than predict typing speed. [Where the finger effort numbers come
+from](docs/finger-effort.md) explains each one.
 
 ## License
 

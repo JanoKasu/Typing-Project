@@ -1,0 +1,9 @@
+/// Measures the weights that `core/optimize.blood` uses for finger effort.
+Package {
+    name: "study"
+    src: "."
+    entry: "study.main"
+    caps: [.Fs, .Stdio, .Env, .Process]
+    test_caps: []
+    deps: [Dep { name: "keystroke" }]
+}

@@ -5,6 +5,8 @@
 /// normalization, rounded to one slot per key, then polished with pairwise swaps.
 ///
 /// Cost = sum of pair frequency x travel between the two slots + key frequency x slot effort.
+/// Both are in thousandths of a second of delay, or the discomfort judged to match it.
+/// docs/finger-effort.md says where each weight comes from, and `study/` measures them.
 namespace keystroke
 
 pub const ROWS: u64 = 3
@@ -13,10 +15,19 @@ pub const QWERTY: str = "qwertyuiopasdfghjkl;zxcvbnm,./"
 pub const COLEMAK: str = "qwfpgjluy;arstdhneiozxcvbkm,./"
 
 const CELLS: u64 = 900
-pub const SAME_FINGER_PENALTY: f64 = 2.0
-pub const ALTERNATION_COST: f64 = 0.1
-/// Weight of slot effort against pair travel. Keeps frequent keys on the home row.
-pub const EFFORT_WEIGHT: f64 = 3.0
+/// What the next key costs when the same hand types it. Changing hands costs nothing extra.
+pub const SAME_HAND: f64 = 8.0
+/// Added for each row that hand crosses.
+pub const PER_ROW: f64 = 6.0
+/// Added when one finger types both keys.
+pub const SAME_FINGER: f64 = 15.0
+/// What pressing each key costs the left hand, from the little finger to the inner column.
+/// The right hand mirrors it. The easiest key costs 1, so that no text is free to type.
+const REACH: [f64; 15] = [
+    26.0, 16.0, 11.0, 13.0, 21.0,
+    18.0, 12.0, 5.0, 1.0, 13.0,
+    24.0, 27.0, 18.0, 13.0, 25.0,
+]
 
 @derive(Copy, Eq, Show)
 pub struct Search {
@@ -29,7 +40,7 @@ pub struct Search {
 pub struct Problem {
     /// Key frequency, summing to 1.
     priv keys: Vec<f64>
-    /// Symmetric pair frequency without repeats, summing to 1.
+    /// Symmetric pair frequency, as a share of all pairs. Repeats are left out.
     priv pairs: Vec<f64>
     /// Cost of typing two slots in succession.
     priv travel: Vec<f64>
@@ -37,7 +48,7 @@ pub struct Problem {
 }
 
 /// Index fingers cover two columns each; the others cover one.
-priv fn finger(col: u64) -> u64 {
+pub fn finger(col: u64) -> u64 {
     match col {
         4 => 3,
         5 => 6,
@@ -45,25 +56,21 @@ priv fn finger(col: u64) -> u64 {
     }
 }
 
-/// Alternating hands is nearly free. One hand pays for distance, and more for reusing a finger.
-priv fn travel_cost(a: u64, b: u64) -> f64 {
-    if a == b { return 0.0 }
+/// Alternating hands is free. One hand pays for every row it crosses, and more for reusing a
+/// finger. A doubled letter costs the same on every layout, so it is left out.
+pub fn travel_cost(a: u64, b: u64) -> f64 {
     let col_a = a % COLS
     let col_b = b % COLS
-    if (col_a < 5) != (col_b < 5) { return ALTERNATION_COST }
-    let dx = col_a.to_f64() - col_b.to_f64()
-    let dy = (a / COLS).to_f64() - (b / COLS).to_f64()
-    let distance = (dx * dx + dy * dy).sqrt()
-    if finger(col_a) == finger(col_b) { distance + SAME_FINGER_PENALTY } else { distance }
+    if a == b || (col_a < 5) != (col_b < 5) { return 0.0 }
+    let rows = std.num.max(a / COLS, b / COLS) - std.num.min(a / COLS, b / COLS)
+    let cost = SAME_HAND + PER_ROW * rows.to_f64()
+    if finger(col_a) == finger(col_b) { cost + SAME_FINGER } else { cost }
 }
 
-/// How far a slot is from where the fingers rest, and how weak its finger is. Set by hand.
+/// How unpleasant a slot is to press, whatever was typed before it.
 pub fn slot_effort(slot: u64) -> f64 {
-    let row: f64 = match slot / COLS { 0 => 1.0, 1 => 0.0, _ => 1.5 }
     let col = slot % COLS
-    let from_edge = if col < 5 { col } else { 9 - col }
-    let reach: f64 = match from_edge { 0 => 1.0, 1 => 0.6, 2 => 0.3, 3 => 0.1, _ => 0.5 }
-    row + reach
+    REACH[slot / COLS * 5 + (if col < 5 { col } else { 9 - col })]
 }
 
 pub fn Problem.new(c: Counts) -> Problem {
@@ -72,21 +79,16 @@ pub fn Problem.new(c: Counts) -> Problem {
     let travel: Vec<f64> = Vec.filled(CELLS, 0.0)
     let effort: Vec<f64> = Vec.filled(KEY_COUNT, 0.0)
     let total = c.total_chars().to_f64()
-    let pair_total: f64 = 0.0
+    let pair_total = c.total_pairs().to_f64()
     for i in 0..KEY_COUNT {
         if total > 0.0 { keys[i] = c.chars[i].to_f64() / total }
         effort[i] = slot_effort(i)
         for j in 0..KEY_COUNT {
             travel[i * KEY_COUNT + j] = travel_cost(i, j)
-            if i != j {
-                let n = c.pair(i, j).to_f64()
-                pairs[i * KEY_COUNT + j] = n
-                pair_total += n
+            if i != j && pair_total > 0.0 {
+                pairs[i * KEY_COUNT + j] = c.pair(i, j).to_f64() / pair_total
             }
         }
-    }
-    if pair_total > 0.0 {
-        for i in 0..CELLS { pairs[i] = pairs[i] / pair_total }
     }
     Problem { keys: move keys, pairs: move pairs, travel: move travel, effort: move effort }
 }
@@ -100,7 +102,7 @@ pub fn Problem.cost(p: Problem, slots: Vec<u64>) -> f64 {
         let from = slots[i] * KEY_COUNT
         for j in 0..KEY_COUNT { travel += p.pairs[i * KEY_COUNT + j] * p.travel[from + slots[j]] }
     }
-    travel / 2.0 + EFFORT_WEIGHT * effort
+    travel / 2.0 + effort
 }
 
 /// The gradient of the relaxed cost: pairs x placement x travel, plus effort.
@@ -117,7 +119,7 @@ priv fn Problem.gradient(p: Problem, place: Vec<f64>, mut out: Vec<f64>) {
         for s in 0..KEY_COUNT {
             let sum: f64 = 0.0
             for t in 0..KEY_COUNT { sum += mixed[t] * p.travel[t * KEY_COUNT + s] }
-            out[i * KEY_COUNT + s] = sum + EFFORT_WEIGHT * p.keys[i] * p.effort[s]
+            out[i * KEY_COUNT + s] = sum + p.keys[i] * p.effort[s]
         }
     }
 }

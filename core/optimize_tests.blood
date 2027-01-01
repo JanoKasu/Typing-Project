@@ -9,13 +9,37 @@ priv fn is_layout(slots: Vec<u64>) -> bool {
     slots.len() == KEY_COUNT
 }
 
-test "travel favours alternating hands over one finger" {
-    // QWERTY slots: r 3, t 4, f 13, j 16.
-    assert travel_cost(13, 16) == 0.1
-    assert travel_cost(3, 4) == 3.0
-    assert travel_cost(4, 3) == 3.0
-    assert slot_effort(13) == 0.1
-    assert slot_effort(29) == 2.5
+test "travel adds up the hand, the rows and the finger" {
+    // QWERTY slots: q 0, w 1, r 3, t 4, a 10, f 13, j 16, c 22.
+    assert travel_cost(13, 16) == 0.0
+    assert travel_cost(13, 13) == 0.0
+    assert travel_cost(10, 13) == SAME_HAND
+    assert travel_cost(10, 1) == SAME_HAND + PER_ROW
+    assert travel_cost(1, 22) == SAME_HAND + 2.0 * PER_ROW
+    assert travel_cost(3, 4) == SAME_HAND + SAME_FINGER
+    assert travel_cost(4, 13) == travel_cost(13, 4)
+    assert travel_cost(4, 13) == SAME_HAND + PER_ROW + SAME_FINGER
+}
+
+test "both hands find the same places easy" {
+    for row in 0..ROWS {
+        for col in 0..5 {
+            assert slot_effort(row * COLS + col) == slot_effort(row * COLS + 9 - col)
+            assert slot_effort(row * COLS + col) >= slot_effort(13)
+        }
+    }
+    assert slot_effort(13) == 1.0
+    assert slot_effort(12) < slot_effort(2)
+}
+
+test "the cost is an average for each key typed" {
+    // "fdfd" on QWERTY: two presses of each key, and three pairs on one hand.
+    let p = Problem.new(count_text("fdfd"))
+    assert p.cost(qwerty_slots()) == (slot_effort(13) + slot_effort(12)) / 2.0 + SAME_HAND
+    // A doubled letter takes its share of the pairs but adds nothing.
+    let q = Problem.new(count_text("ffd"))
+    let gap = q.cost(qwerty_slots()) - (2.0 * slot_effort(13) + slot_effort(12)) / 3.0 - SAME_HAND / 2.0
+    assert gap < 0.000001 && gap > -0.000001
 }
 
 test "solving places every key once and beats QWERTY" {

@@ -77,7 +77,7 @@ pub fn efforts(m: keystroke.Model) -> Vec<(str, f64)> fails { keystroke.BadModel
     ]
 }
 
-/// What the effort estimate adds up, with the cost of reaching each key.
+/// What the effort estimate adds up, with the cost of pressing each key.
 priv fn draw_effort(m: keystroke.Model, layouts: Vec<(str, f64)>, mut v: web.View<()>) {
     let most: f64 = 0.0
     for slot in 0..keystroke.KEY_COUNT { most = std.f64.max(most, keystroke.slot_effort(slot)) }
@@ -87,19 +87,28 @@ priv fn draw_effort(m: keystroke.Model, layouts: Vec<(str, f64)>, mut v: web.Vie
             v.p { v => v.text("Every arrangement gets a score made of two parts. Lower is easier.") }
             v.ul { v =>
                 v.li { v =>
-                    v.strong { v => v.text("Reaching a key.") }
-                    v.text(" The middle row costs least, then the top, then the bottom. Little fingers cost more than index fingers. The picture shows the cost of each place.")
+                    v.strong { v => v.text("Moving to the next key.") }
+                    v.text(" Changing hands is free. Staying on one hand costs ${plain(keystroke.SAME_HAND)}, plus ${plain(keystroke.PER_ROW)} for each row it crosses, plus ${plain(keystroke.SAME_FINGER)} if the same finger has to type both. These are milliseconds, measured from about a million pairs typed by 3,696 practiced typists in the ")
+                    v.link("https://userinterfaces.aalto.fi/136Mkeystrokes/") { v => v.text("136 Million Keystrokes") }
+                    v.text(" study.")
                 }
                 v.li { v =>
-                    v.strong { v => v.text("Moving to the next key.") }
-                    v.text(" Changing hands costs only ${plain(keystroke.ALTERNATION_COST)}. Staying on one hand costs the distance in key widths, plus ${plain(keystroke.SAME_FINGER_PENALTY)} more if the same finger has to move.")
+                    v.strong { v => v.text("Pressing a key.") }
+                    v.text(" The picture shows the cost of each place. Speed hardly changes from key to key, but comfort does, so these build on ")
+                    v.link("https://doi.org/10.1080/10447318.2026.2665409") { v => v.text("a study") }
+                    v.text(" that asked people which keys they would rather type.")
                 }
             }
-            v.p { v => v.text("Each cost is multiplied by how often that key or pair appears in the text being scored, whether that is yours or all ${app.grouped(m.metrics.characters)} characters of the books. Reaching then counts ${plain(keystroke.EFFORT_WEIGHT)} times as much as moving. These costs were set by hand. They are not measurements of people typing, so treat the percentages as a way to compare arrangements, not as time saved.") }
+            v.p { v => v.text("Each cost is multiplied by how often that key or pair appears in the text being scored, whether that is yours or all ${app.grouped(m.metrics.characters)} characters of the books. The score leaves out the time every key press takes, so read the percentages as a way to compare arrangements, not as time saved.") }
+            v.p { v =>
+                v.text("Some of this is still judgment: how much comfort weighs against speed, treating the right hand as a mirror of the left, and the inner columns, which the comfort study barely covered. ")
+                v.link("${SOURCE}/blob/main/docs/finger-effort.md") { v => v.text("Read the study behind the numbers") }
+                v.text(".")
+            }
             v.p { v => v.text("The book counts come from the Common Pile, a public collection of openly licensed text. The ${m.corpus.books.len()} books were picked by hand to be long and modern, and only their paragraphs of prose were counted.") }
         }
         v.el("figure") { v =>
-            v.ol(class: "reach", label: "Cost of reaching each place, row by row") { v =>
+            v.ol(class: "reach", label: "Cost of pressing each place, row by row") { v =>
                 for slot in 0..keystroke.KEY_COUNT {
                     let cost = keystroke.slot_effort(slot)
                     v.li(class: if cost > most * 0.55 { "hard" } else { "" }) { v =>
@@ -108,7 +117,7 @@ priv fn draw_effort(m: keystroke.Model, layouts: Vec<(str, f64)>, mut v: web.Vie
                     }
                 }
             }
-            v.el("figcaption") { v => v.text("Cost of reaching each place on the keyboard. Darker is harder.") }
+            v.el("figcaption") { v => v.text("Cost of pressing each place on the keyboard. Darker is harder.") }
             v.ol(class: "layouts", label: "Effort of each layout for the books, with QWERTY as 100") { v =>
                 for (name, effort) in layouts {
                     v.li { v =>

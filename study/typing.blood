@@ -1,0 +1,171 @@
+/// How long practiced typists take between two letters, from logs of every key they pressed.
+namespace study
+
+/// Shorter gaps are mostly two keys pressed at once, and longer ones are pauses to think.
+const SHORTEST: u64 = 30
+const LONGEST: u64 = 1000
+/// Typists with fewer usable pairs than this say too little.
+const MIN_PAIRS: u64 = 100
+/// Slower typists are still looking for keys, so their gaps say little about fingers.
+const SLOWEST: u64 = 130
+const FASTEST: u64 = 70
+/// Backspaces for every 100 characters typed.
+const MOST_FIXES: u64 = 10
+/// Pairs typed fewer times than this are left out.
+const MIN_TIMES: u64 = 300
+const LETTERS: u64 = 26
+
+/// One typist's gaps between neighbouring keys, in milliseconds.
+pub struct Typist {
+    /// The first key by the second, as `first * KEY_COUNT + second`.
+    pub pairs: Vec<u64>
+    pub gaps: Vec<u64>
+    pub typed: u64
+    pub fixes: u64
+}
+
+/// The gaps in every word that was typed exactly as shown, without going back.
+pub fn read_typist(log: str) -> Typist {
+    let t = Typist { pairs: [], gaps: [], typed: 0, fixes: 0 }
+    let section = ""
+    let shown: Vec<str> = []
+    let word = ""
+    let times: Vec<u64> = []
+    let fixed = false
+    let first = true
+    for line in log.lines() {
+        // The columns are: typist, section, sentence, input, key number, pressed, released,
+        // letter, key code. The first line names them.
+        let parts = line.split("\t")
+        if !first && parts.len() >= 9 {
+            if parts[1] != section {
+                t.add_word(shown, word, times, fixed)
+                word = ""
+                times = []
+                fixed = false
+                section = parts[1].clone()
+                shown = parts[2].split(" ")
+            }
+            let key = parts[7]
+            if key == " " {
+                t.add_word(shown, word, times, fixed)
+                word = ""
+                times = []
+                fixed = false
+            } else if key == "BKSP" {
+                fixed = true
+                t.fixes += 1
+            } else if key.len() == 1 {
+                t.typed += 1
+                word.push(key)
+                times.push(std.num.parse_u64(parts[5]) catch { std.Malformed { .. } | std.Overflow => 0 })
+            }
+        }
+        first = false
+    }
+    t.add_word(shown, word, times, fixed)
+    t
+}
+
+priv fn Typist.add_word(mut t: Typist, shown: Vec<str>, word: str, times: Vec<u64>, fixed: bool) {
+    if fixed || times.len() < 2 || !shown.contains(word) { return }
+    for i in 1..times.len() {
+        // Capitals are left out, since they wait for the Shift key.
+        if !is_capital(word.byte(i - 1)) && !is_capital(word.byte(i)) && times[i] > times[i - 1] {
+            let gap = times[i] - times[i - 1]
+            if gap >= SHORTEST && gap <= LONGEST {
+                if keystroke.key_index(word.byte(i - 1)) is .Some(a) {
+                    if keystroke.key_index(word.byte(i)) is .Some(b) {
+                        t.pairs.push(a * keystroke.KEY_COUNT + b)
+                        t.gaps.push(gap)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn is_capital(c: u8) -> bool { c >= 'A' && c <= 'Z' }
+
+pub fn middle(values: Vec<u64>) -> u64 {
+    let sorted = values.clone()
+    sorted.sort()
+    sorted[sorted.len() / 2]
+}
+
+/// The typical gap of a typist worth counting: practiced, and seldom going back.
+pub fn Typist.pace(t: Typist) -> Option<u64> {
+    if t.gaps.len() < MIN_PAIRS || t.fixes * 100 >= t.typed * MOST_FIXES { return .None }
+    let pace = middle(t.gaps)
+    if pace >= FASTEST && pace < SLOWEST { .Some(pace) } else { .None }
+}
+
+/// Every pair, averaged over typists after allowing for how fast each one is.
+pub struct Timings {
+    pub paces: Vec<u64>
+    pub times: Vec<u64>
+    /// The sum of ln(gap / the typist's typical gap).
+    pub slowness: Vec<f64>
+}
+
+pub fn Timings.new() -> Timings {
+    let cells = keystroke.KEY_COUNT * keystroke.KEY_COUNT
+    Timings { paces: [], times: Vec.filled(cells, 0), slowness: Vec.filled(cells, 0.0) }
+}
+
+pub fn Timings.add(mut all: Timings, t: Typist) {
+    let .Some(pace) = t.pace() else { return }
+    all.paces.push(pace)
+    for i in 0..t.gaps.len() {
+        all.times[t.pairs[i]] += 1
+        all.slowness[t.pairs[i]] += std.f64.ln(t.gaps[i].to_f64() / pace.to_f64())
+    }
+}
+
+pub fn Timings.total(all: Timings) -> u64 {
+    let sum: u64 = 0
+    for n in all.times { sum += n }
+    sum
+}
+
+/// What a pair asks of the hands: one hand but not one key, rows crossed, one finger.
+pub fn demands(a: u64, b: u64) -> (bool, u64, bool) {
+    let rows = std.num.max(a / keystroke.COLS, b / keystroke.COLS) - std.num.min(a / keystroke.COLS, b / keystroke.COLS)
+    let one_hand = a != b && (a % keystroke.COLS < 5) == (b % keystroke.COLS < 5)
+    (one_hand, if one_hand { rows } else { 0 }, one_hand && keystroke.finger(a % keystroke.COLS) == keystroke.finger(b % keystroke.COLS))
+}
+
+priv fn one_if(yes: bool) -> f64 { if yes { 1.0 } else { 0.0 } }
+
+/// The names of the columns `Timings.fit` uses.
+pub const CAUSES: [str; 7] = ["Starting point", "More common pair", "Left hand", "Doubled letter", "Same hand", "Each row crossed", "Same finger"]
+
+/// What slows a pair down, in milliseconds, and how many pairs say so. Practice speeds up
+/// common pairs whichever fingers type them, so how common each pair is counts as a cause too.
+pub fn Timings.fit(all: Timings) -> (Fit, u64) fails { Tangled } {
+    let slots = keystroke.qwerty_slots()
+    let pace = middle(all.paces).to_f64()
+    let total = all.total().to_f64()
+    let rows: Vec<Vec<f64>> = []
+    let results: Vec<f64> = []
+    for a in 0..LETTERS {
+        for b in 0..LETTERS {
+            let at = a * keystroke.KEY_COUNT + b
+            let n = all.times[at]
+            if n >= MIN_TIMES {
+                let (one_hand, crossed, one_finger) = demands(slots[a], slots[b])
+                rows.push([
+                    1.0,
+                    std.f64.ln(n.to_f64() / total),
+                    one_if(slots[b] % keystroke.COLS < 5),
+                    one_if(a == b),
+                    one_if(one_hand),
+                    crossed.to_f64(),
+                    one_if(one_finger),
+                ])
+                results.push(all.slowness[at] / n.to_f64() * pace)
+            }
+        }
+    }
+    (least_squares(rows, results)?, rows.len())
+}

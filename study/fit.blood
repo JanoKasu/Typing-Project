@@ -1,0 +1,91 @@
+/// Ordinary least squares, with a margin of error for each number it finds.
+namespace study
+
+/// How strongly each column of the input moves the result.
+@derive(Eq, Show)
+pub struct Fit {
+    pub sizes: Vec<f64>
+    /// Half the width of each 95% confidence interval.
+    pub margins: Vec<f64>
+    /// The share of the differences between rows that the fit explains, from 0 to 1.
+    pub explained: f64
+}
+
+/// Columns that say the same thing cannot be told apart.
+@derive(Copy, Eq, Show)
+pub struct Tangled { pub column: u64 }
+
+priv fn dot(a: Vec<f64>, b: Vec<f64>) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..a.len() { sum += a[i] * b[i] }
+    sum
+}
+
+/// The inverse of a square matrix, by Gauss-Jordan elimination.
+priv fn inverse(m: Vec<Vec<f64>>) -> Vec<Vec<f64>> fails { Tangled } {
+    let n = m.len()
+    let a: Vec<Vec<f64>> = []
+    for i in 0..n {
+        let row = m[i].clone()
+        for j in 0..n { row.push(if i == j { 1.0 } else { 0.0 }) }
+        a.push(move row)
+    }
+    for col in 0..n {
+        let pivot = col
+        for r in col + 1..n {
+            if std.f64.max(a[r][col], -a[r][col]) > std.f64.max(a[pivot][col], -a[pivot][col]) { pivot = r }
+        }
+        if std.f64.max(a[pivot][col], -a[pivot][col]) < 0.000000001 { fail Tangled { column: col } }
+        let held = a[pivot].clone()
+        a[pivot] = a[col].clone()
+        let scale = held[col]
+        for j in 0..held.len() { held[j] = held[j] / scale }
+        for r in 0..n {
+            if r != col {
+                let by = a[r][col]
+                for j in 0..held.len() { a[r][j] = a[r][j] - by * held[j] }
+            }
+        }
+        a[col] = move held
+    }
+    let out: Vec<Vec<f64>> = []
+    for row in a { out.push(row.slice(n, 2 * n)) }
+    out
+}
+
+/// Fits `results` as a sum of the columns of `rows`. The margins allow for some rows being
+/// noisier than others (the HC3 estimate).
+pub fn least_squares(rows: Vec<Vec<f64>>, results: Vec<f64>) -> Fit fails { Tangled } {
+    let n = rows[0].len()
+    let products: Vec<Vec<f64>> = []
+    for i in 0..n {
+        let line: Vec<f64> = Vec.filled(n, 0.0)
+        for row in rows {
+            for j in 0..n { line[j] += row[i] * row[j] }
+        }
+        products.push(move line)
+    }
+    let inv = inverse(products)?
+    let sizes: Vec<f64> = Vec.filled(n, 0.0)
+    for r in 0..rows.len() {
+        for i in 0..n { sizes[i] += dot(inv[i], rows[r]) * results[r] }
+    }
+
+    let mean: f64 = 0.0
+    for y in results { mean += y / results.len().to_f64() }
+    let missed: f64 = 0.0
+    let spread: f64 = 0.0
+    let variances: Vec<f64> = Vec.filled(n, 0.0)
+    for r in 0..rows.len() {
+        let gap = results[r] - dot(sizes, rows[r])
+        missed += gap * gap
+        spread += (results[r] - mean) * (results[r] - mean)
+        let pull: Vec<f64> = []
+        for i in 0..n { pull.push(dot(inv[i], rows[r])) }
+        let alone = gap / std.f64.max(1.0 - dot(pull, rows[r]), 0.000000001)
+        for i in 0..n { variances[i] += pull[i] * pull[i] * alone * alone }
+    }
+    let margins: Vec<f64> = []
+    for v in variances { margins.push(1.96 * v.sqrt()) }
+    Fit { sizes: move sizes, margins: move margins, explained: 1.0 - missed / spread }
+}
