@@ -25,6 +25,12 @@ test "typing updates the score, then the layout after a pause" {
     t.send(.Typed("eh"))
     assert percent_match(t.state()) == forward
 
+    for sample in [Sample.Novel, Sample.Code, Sample.Message] {
+        t.send(.Try(sample))
+        assert t.state().text == sample.text()
+        assert percent_match(t.state()) is .Some(_)
+    }
+
     t.send(.Clear)
     assert t.state().text == ""
     assert t.state().slots.is_empty()

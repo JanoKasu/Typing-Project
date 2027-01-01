@@ -46,29 +46,29 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
             v.text("Your typing, next to the model")
             v.cls_text("span", "accent", ".")
         }
-        v.p { v => v.text("Pairs are shown as a share of all pairs, so a short sentence and a whole novel can be compared fairly. A pair and its reverse count together.") }
+        v.p { v => v.text("A pair is two characters typed one after the other. Each is shown as a share of all pairs, so a sentence and a novel can be compared fairly, and a pair counts the same in either order.") }
     }
     v.section(class: "results", label: "Typing and model comparison") { v =>
         let mine = Card.new(s.counts(), s.slots, "Your")
         v.el("article", id: "card-you", class: "result-card", label: "Your typing") { v =>
             draw_card_header("YOUR TYPING", "Updates as you type", "LIVE", "tag tag-live", mut v)
             draw_card(mine, mut v)
-            v.h3 { v => v.text("Keyboard built for you") }
+            draw_topic("Keyboard built for you", "Your most used keys sit where fingers rest. Lit keys are ones you typed.", mut v)
             if mine.slots.is_empty() {
                 draw_empty("", "Your optimized keyboard will appear here.", mut v)
             } else {
                 draw_keyboard(mine, mut v)
             }
-            v.cls_text("p", "card-footnote", "Optimized for what you typed with gradient descent.")
+            v.cls_text("p", "card-footnote", "Rearranged each time you pause.")
         }
         let model = Card.new(s.model.counts(), s.model.slots, "Trained model's")
         v.el("article", id: "card-model", class: "result-card model-card", label: "Trained model") { v =>
-            let about = "Optimized from ${s.model.books} public-domain Project Gutenberg books and ${grouped(model.counts.total_chars())} analyzed characters."
+            let about = "Learned from ${s.model.books} classic books"
             draw_card_header("TRAINED MODEL", about, "TRAINED", "tag", mut v)
             draw_card(model, mut v)
-            v.h3 { v => v.text("Keyboard trained on the books") }
+            draw_topic("Keyboard trained on the books", "The same idea, arranged for the way the books are written.", mut v)
             draw_keyboard(model, mut v)
-            v.cls_text("p", "card-footnote", "${s.model.improvement}% lower modeled cost than QWERTY.")
+            v.cls_text("p", "card-footnote", "By our estimate, ${s.model.improvement}% less finger effort than QWERTY for these books.")
         }
     }
 }
@@ -93,8 +93,11 @@ priv fn draw_input(s: State, mut v: web.View<Msg>) {
             v.div(class: "input-footer") { v =>
                 v.p(id: "input-help") { v => v.text("Your text stays in your browser and is never stored.") }
                 v.div(class: "input-actions") { v =>
-                    v.button("sample", "Try sample text", .Sample)
-                    v.button("clear", "Clear text", .Clear)
+                    v.cls_text("span", "try-label", "Try:")
+                    v.button("novel", "A novel", .Try(.Novel))
+                    v.button("code", "Some code", .Try(.Code))
+                    v.button("message", "A text message", .Try(.Message))
+                    v.button("clear", "Clear", .Clear, disabled: s.text.is_empty(), class: "clear")
                 }
             }
         }
@@ -102,16 +105,16 @@ priv fn draw_input(s: State, mut v: web.View<Msg>) {
         v.div(class: "match") { v =>
             v.attr("aria-live", "polite")
             v.div(class: "match-copy") { v =>
-                v.cls_text("span", "metric-label", "MATCH WITH MODEL")
+                v.cls_text("span", "metric-label", "How closely your pairs match the books")
                 v.cls_text("span", "metric-footnote", match score {
-                    .None => "Type something to compare.",
-                    .Some(n) if n >= 85 => "Very close to the model's habits.",
-                    .Some(n) if n >= 60 => "Some shared habits.",
-                    .Some(_) => "Quite different from the model.",
+                    .None => "Type something, or try an example above.",
+                    .Some(n) if n >= 85 => "Very close to how the books are written.",
+                    .Some(n) if n >= 60 => "Some habits in common.",
+                    .Some(_) => "Quite different from the books.",
                 })
             }
             v.el("strong", id: "match-score") { v =>
-                v.text(if score is .Some(n) { "${n}%" } else { "—" })
+                v.text(if score is .Some(n) { "${n}%" } else { "" })
             }
             v.div(class: "match-track", decorative: true) { v =>
                 v.span { v => v.attr("style", "width: ${score ?? 0}%") }
@@ -141,6 +144,12 @@ priv fn draw_empty(class: str, text: str, mut v: web.View<Msg>) {
     }
 }
 
+/// A heading with a plain explanation of what is shown below it.
+priv fn draw_topic(title: str, hint: str, mut v: web.View<Msg>) {
+    v.h3 { v => v.text(title) }
+    v.cls_text("p", "topic-hint", hint)
+}
+
 priv fn draw_stat(name: str, value: str, mut v: web.View<Msg>) {
     v.div { v =>
         v.dt { v => v.text(name) }
@@ -151,16 +160,16 @@ priv fn draw_stat(name: str, value: str, mut v: web.View<Msg>) {
 priv fn draw_card(c: Card, mut v: web.View<Msg>) {
     v.dl(class: "stats") { v =>
         draw_stat("CHARACTERS", grouped(c.counts.total_chars()), mut v)
-        draw_stat("UNIQUE PAIRS", grouped(c.ranked.len()), mut v)
+        draw_stat("DIFFERENT PAIRS", grouped(c.ranked.len()), mut v)
         draw_stat("TOP PAIR", if c.ranked.is_empty() { "—" } else { pair_name(c.ranked[0]) }, mut v)
     }
-    v.h3 { v => v.text("Most frequent pairs") }
+    draw_topic("Most frequent pairs", "The two-character steps typed most often.", mut v)
     if c.ranked.is_empty() {
         draw_empty("", "Your most frequent pairs will appear here.", mut v)
     } else {
         draw_pairs(c, mut v)
     }
-    v.h3 { v => v.text("Character connections") }
+    draw_topic("Character connections", "Each line joins a pair. Thicker, brighter lines are more frequent.", mut v)
     v.div(class: "graph-wrap") { v =>
         if c.counts.total_chars() == 0 {
             draw_empty("graph-empty", "Your character network will take shape here.", mut v)

@@ -1,7 +1,21 @@
 /// State and events for the interactive page.
 namespace app
 
-pub const SAMPLE: str = "It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife."
+/// Something to try without typing.
+@derive(Copy, Eq, Show)
+pub enum Sample {
+    Novel
+    Code
+    Message
+}
+
+pub fn Sample.text(s: Sample) -> str {
+    match s {
+        .Novel => "It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife.",
+        .Code => "for (let i = 0; i < keys.length; i++) {\n  const next = keys[i + 1];\n  if (next) pairs.push(keys[i] + next);\n}",
+        .Message => "hey! running ten mins late, sorry. grab us a table by the window? i'll have whatever you're having",
+    }
+}
 
 /// The saved model, passed in from the static page.
 @derive(Eq, Show, Default, web.Wire)
@@ -30,7 +44,7 @@ pub struct State {
 @derive(Eq, Show)
 pub enum Msg {
     Typed(str)
-    Sample
+    Try(Sample)
     Clear
     Solve
 }
@@ -70,8 +84,8 @@ priv fn State.set_text(mut s: State, move text: str) {
 pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
     match move msg {
         .Typed(text) => s.set_text(move text),
-        .Sample => {
-            s.set_text(SAMPLE.clone())
+        .Try(sample) => {
+            s.set_text(sample.text())
             cmds.focus(web.Id.root().child("text"))
         }
         .Clear => {

@@ -22,7 +22,7 @@ priv fn check(mut p: Page)
     p.expect_count("#card-model .pairs-list li", 8)?
     p.expect_count("#card-model circle", 30)?
     p.expect_count("#card-model line", 60)?
-    p.expect_text("#match-score", "—")?
+    p.expect_text("#match-score", "")?
 
     // Pasted text is counted, and lines break pairs.
     p.click("textarea")?
@@ -38,10 +38,12 @@ priv fn check(mut p: Page)
     p.click(".input-actions button:last-child")?
     p.expect("cleared text", TEXT_VALUE, "")?
     p.expect("focus after clearing", FOCUS_TAG, "TEXTAREA")?
-    p.expect_text("#match-score", "—")?
+    p.expect_text("#match-score", "")?
     p.expect_count("${YOU} .layout-key", 0)?
-    p.click(".input-actions button:first-child")?
+    p.click(".input-actions button:nth-of-type(1)")?
     p.expect_text("${YOU} dd", "95|68|in")?
+    p.click(".input-actions button:nth-of-type(2)")?
+    p.expect("code sample", "${TEXT_VALUE}.split('\\n').length", "4")?
     p.expect("focus after the sample", FOCUS_TAG, "TEXTAREA")?
     p.click(".input-actions button:last-child")?
     p.expect("cleared text", TEXT_VALUE, "")?
