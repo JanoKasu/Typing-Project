@@ -66,8 +66,19 @@ priv fn draw_step(title: str, mut v: web.View<()>, body: (mut web.View<()>) -> (
     }
 }
 
+/// The effort of well-known layouts and the trained one for the books, with QWERTY as 100.
+pub fn efforts(m: keystroke.Model) -> Vec<(str, f64)> fails { keystroke.BadModel } {
+    let problem = keystroke.Problem.new(m.counts()?)
+    let base = problem.cost(keystroke.qwerty_slots())
+    [
+        ("QWERTY", 100.0),
+        ("Colemak", problem.cost(keystroke.slots_of(keystroke.COLEMAK)) / base * 100.0),
+        ("Keystroke", problem.cost(m.slots()?) / base * 100.0),
+    ]
+}
+
 /// What the effort estimate adds up, with the cost of reaching each key.
-priv fn draw_effort(m: keystroke.Model, mut v: web.View<()>) {
+priv fn draw_effort(m: keystroke.Model, layouts: Vec<(str, f64)>, mut v: web.View<()>) {
     let most: f64 = 0.0
     for slot in 0..keystroke.KEY_COUNT { most = std.f64.max(most, keystroke.slot_effort(slot)) }
     v.div(id: "effort", class: "effort") { v =>
@@ -98,6 +109,18 @@ priv fn draw_effort(m: keystroke.Model, mut v: web.View<()>) {
                 }
             }
             v.el("figcaption") { v => v.text("Cost of reaching each place on the keyboard. Darker is harder.") }
+            v.ol(class: "layouts", label: "Effort of each layout for the books, with QWERTY as 100") { v =>
+                for (name, effort) in layouts {
+                    v.li { v =>
+                        v.span { v => v.text(name) }
+                        v.span(class: "track", decorative: true) { v =>
+                            v.span { v => v.attr("style", "width:${std.text.fmt_f64_fixed(effort, 1)}%") }
+                        }
+                        v.span { v => v.text(std.text.fmt_f64_fixed(effort, 0)) }
+                    }
+                }
+            }
+            v.el("figcaption") { v => v.text("Effort for the ${m.corpus.books.len()} books, with QWERTY as 100. This is not a fair race: Keystroke's layout was tuned for this very score and these books, and Colemak was not.") }
         }
     }
 }
@@ -129,7 +152,7 @@ priv fn draw_credits(books: Vec<keystroke.Book>, mut v: web.View<()>) {
     }
 }
 
-priv fn draw_story(m: keystroke.Model, mut v: web.View<()>) {
+priv fn draw_story(m: keystroke.Model, layouts: Vec<(str, f64)>, mut v: web.View<()>) {
     let books = m.corpus.books
     let (first, last) = years(books)
     let saved = (m.metrics.improvement * 100.0 + 0.5).to_u64()
@@ -156,7 +179,7 @@ priv fn draw_story(m: keystroke.Model, mut v: web.View<()>) {
                 v.h3 { v => v.text("What is counted") }
                 v.p { v => v.text("Only the letters a to z and , . / ; are counted, and capitals count as small letters. Anything else is skipped, so a pair can cross a space but not a new line. A pair counts the same in either order. The match is the cosine similarity of the two sets of pairs. The keyboard shows the 28 most frequent pairs until you select a key. The arrangements are for exploring, not advice to switch.") }
             }
-            draw_effort(m, mut v)
+            draw_effort(m, layouts, mut v)
             draw_credits(books, mut v)
         }
     }
@@ -213,11 +236,12 @@ priv fn build(base_path: str) needs { std.sys.Fs, std.sys.Stdio }
         },
     }
     let saved = props(model)?
+    let layouts = efforts(model)?
     out.add_page("/", head) { v =>
         draw_header(home, mut v)
         v.main { v =>
             v.mount(app.app().with(saved.clone()), src: wasm, build_id: "1", boot: .Eager)
-            draw_story(model, mut v)
+            draw_story(model, layouts, mut v)
         }
         draw_footer(mut v)
     }

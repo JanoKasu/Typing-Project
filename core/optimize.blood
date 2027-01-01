@@ -10,6 +10,7 @@ namespace keystroke
 pub const ROWS: u64 = 3
 pub const COLS: u64 = 10
 pub const QWERTY: str = "qwertyuiopasdfghjkl;zxcvbnm,./"
+pub const COLEMAK: str = "qwfpgjluy;arstdhneiozxcvbkm,./"
 
 const CELLS: u64 = 900
 pub const SAME_FINGER_PENALTY: f64 = 2.0
@@ -169,7 +170,7 @@ priv fn swap(mut slots: Vec<u64>, i: u64, j: u64) {
     slots[j] = held
 }
 
-priv fn Problem.polish(p: Problem, mut slots: Vec<u64>) -> f64 {
+priv fn Problem.polish(p: Problem, mut slots: Vec<u64>, spots: [f64], mut moments: Vec<Moment>) -> f64 {
     let best = p.cost(slots)
     let improved = true
     while improved {
@@ -181,6 +182,7 @@ priv fn Problem.polish(p: Problem, mut slots: Vec<u64>) -> f64 {
                 if cost < best - 0.000000000001 {
                     best = cost
                     improved = true
+                    if !spots.is_empty() { moments.push(Moment { at: placed(slots, spots), cost, swaps: true }) }
                 } else {
                     swap(mut slots, i, j)
                 }
@@ -190,8 +192,59 @@ priv fn Problem.polish(p: Problem, mut slots: Vec<u64>) -> f64 {
     best
 }
 
+/// One step of the search that won.
+@derive(Eq, Show)
+pub struct Moment {
+    /// Where each key is: across, then down. While a key is undecided it sits between its
+    /// possible slots, nearer to the likelier ones.
+    pub at: Vec<f64>
+    /// The cost of the layout if the search stopped here.
+    pub cost: f64
+    /// Whether gradient descent is over and keys are being swapped.
+    pub swaps: bool
+}
+
+/// Steps of gradient descent between two moments.
+pub const STEPS_PER_MOMENT: u64 = 3
+
+priv fn placed(slots: Vec<u64>, spots: [f64]) -> Vec<f64> {
+    let at: Vec<f64> = []
+    for slot in slots {
+        at.push(spots[slot * 2])
+        at.push(spots[slot * 2 + 1])
+    }
+    at
+}
+
+priv fn blended(place: Vec<f64>, spots: [f64]) -> Vec<f64> {
+    let at: Vec<f64> = []
+    for k in 0..KEY_COUNT {
+        let x: f64 = 0.0
+        let y: f64 = 0.0
+        for s in 0..KEY_COUNT {
+            x += place[k * KEY_COUNT + s] * spots[s * 2]
+            y += place[k * KEY_COUNT + s] * spots[s * 2 + 1]
+        }
+        at.push(x)
+        at.push(y)
+    }
+    at
+}
+
 /// The best layout over several random starts, as `slots[key]`.
 pub fn Problem.solve(p: Problem, o: Search = Search {}) -> Vec<u64> {
+    let (slots, _) = p.search(o, [])
+    slots
+}
+
+/// Solves as `solve` does, and also returns how the winning start got there.
+/// `spots` gives the position of each slot: across, then down.
+pub fn Problem.watch(p: Problem, spots: [f64], o: Search = Search {}) -> (Vec<u64>, Vec<Moment>) {
+    p.search(o, spots)
+}
+
+/// Records nothing when `spots` is empty.
+priv fn Problem.search(p: Problem, o: Search, spots: [f64]) -> (Vec<u64>, Vec<Moment>) {
     let rng = std.rand.seeded(o.seed)
     let grad: Vec<f64> = Vec.filled(CELLS, 0.0)
     let uniform: Vec<f64> = Vec.filled(CELLS, 1.0 / KEY_COUNT.to_f64())
@@ -201,11 +254,16 @@ pub fn Problem.solve(p: Problem, o: Search = Search {}) -> Vec<u64> {
 
     let best: Vec<u64> = qwerty_slots()
     let best_cost = std.f64.INFINITY
+    let best_moments: Vec<Moment> = []
     for _ in 0..o.restarts {
         let place: Vec<f64> = Vec.filled(CELLS, 0.0)
         for i in 0..CELLS { place[i] = std.f64.exp(0.1 * rng.normal()) }
         sinkhorn(mut place)
+        let moments: Vec<Moment> = []
         for step in 0..o.steps {
+            if !spots.is_empty() && step % STEPS_PER_MOMENT == 0 {
+                moments.push(Moment { at: blended(place, spots), cost: p.cost(round_to_slots(place)), swaps: false })
+            }
             p.gradient(place, mut grad)
             let sum: f64 = 0.0
             for g in grad { sum += g }
@@ -216,19 +274,24 @@ pub fn Problem.solve(p: Problem, o: Search = Search {}) -> Vec<u64> {
             sinkhorn(mut place)
         }
         let slots = round_to_slots(place)
-        let cost = p.polish(mut slots)
+        if !spots.is_empty() { moments.push(Moment { at: placed(slots, spots), cost: p.cost(slots), swaps: false }) }
+        let cost = p.polish(mut slots, spots, mut moments)
         if cost < best_cost {
             best_cost = cost
             best = move slots
+            best_moments = move moments
         }
     }
-    best
+    (move best, move best_moments)
 }
 
-pub fn qwerty_slots() -> Vec<u64> {
+pub fn qwerty_slots() -> Vec<u64> { slots_of(QWERTY) }
+
+/// The slot of each key in a layout written out row by row.
+pub fn slots_of(layout: str) -> Vec<u64> {
     let slots: Vec<u64> = Vec.filled(KEY_COUNT, 0)
     for slot in 0..KEY_COUNT {
-        if key_index(QWERTY.byte(slot)) is .Some(key) { slots[key] = slot }
+        if key_index(layout.byte(slot)) is .Some(key) { slots[key] = slot }
     }
     slots
 }

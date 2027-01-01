@@ -1,0 +1,169 @@
+/// Watching the optimizer work: its winning search, played back on the keyboard.
+namespace app
+
+/// How long the whole replay takes.
+pub const REPLAY_MS: f64 = 6000.0
+const CHART_W: f64 = 600.0
+const CHART_H: f64 = 90.0
+
+/// The first moment is QWERTY, for comparison. The search itself does not start from it.
+@derive(Eq, Show, Default, web.Wire)
+pub struct Replay {
+    /// Where every key is at each moment, one moment after another.
+    pub spots: Vec<f64>
+    /// Percent less effort than QWERTY at each moment.
+    pub saved: Vec<f64>
+    /// How far the keys have travelled by each moment, so that the pace follows what is seen.
+    pub travel: Vec<f64>
+    /// The first moment that swaps keys.
+    pub swaps_from: u64
+    /// The moment showing now. Between two moments, the keys are between their places.
+    pub at: f64
+    /// How long it has played, in milliseconds.
+    pub played: f64
+    pub playing: bool
+}
+
+pub fn Replay.last(r: Replay) -> f64 { (r.saved.len() - 1).to_f64() }
+
+/// Solves for the text again, keeping every step to play back.
+pub fn State.watch(mut s: State) {
+    if s.counts().total_pairs() == 0 { return }
+    let places: Vec<f64> = []
+    for slot in 0..keystroke.KEY_COUNT {
+        let (x, y) = slot_spot(slot)
+        places.push(x)
+        places.push(y)
+    }
+    let problem = keystroke.Problem.new(s.counts())
+    let (slots, moments) = problem.watch(places)
+    let start = problem.cost(keystroke.qwerty_slots())
+    let r = Replay { spots: settled(keystroke.qwerty_slots()), saved: [0.0], travel: [0.0], swaps_from: 0, at: 0.0, played: 0.0, playing: !s.still }
+    for m in moments {
+        let before = r.spots.len() - m.at.len()
+        let sum: f64 = 0.0
+        for i in 0..m.at.len() {
+            let gap = m.at[i] - r.spots[before + i]
+            sum += gap * gap
+        }
+        for x in m.at { r.spots.push(x) }
+        // The square favors a few keys going far, as in a swap. The 1 keeps still moments from taking no time.
+        r.travel.push(r.travel[r.travel.len() - 1] + (sum / keystroke.KEY_COUNT.to_f64()).sqrt() + 1.0)
+        if m.swaps && r.swaps_from == 0 { r.swaps_from = r.saved.len() }
+        r.saved.push((1.0 - m.cost / start) * 100.0)
+    }
+    if r.swaps_from == 0 { r.swaps_from = r.saved.len() }
+    s.slots = move slots
+    s.waiting = false
+    s.board = .Yours
+    s.moved = 1.0
+    s.replay = .Some(move r)
+}
+
+pub fn State.is_playing(s: State) -> bool {
+    if s.replay is .Some(r) { r.playing } else { false }
+}
+
+/// The moment to show after `part` of the replay's time. It starts slowly, speeds up, and
+/// slows down again at the end.
+pub fn Replay.moment_at(r: Replay, part: f64) -> f64 {
+    if part >= 1.0 { return r.last() }
+    let eased = part * part * (3.0 - 2.0 * part)
+    let gone = eased * r.travel[r.travel.len() - 1]
+    let i: u64 = 1
+    while r.travel[i] < gone { i += 1 }
+    (i - 1).to_f64() + (gone - r.travel[i - 1]) / (r.travel[i] - r.travel[i - 1])
+}
+
+/// Moves the replay along by `ms` milliseconds.
+pub fn State.play_on(mut s: State, ms: f64) {
+    let .Some(r) = s.replay else { return }
+    if !r.playing { return }
+    let next = r.clone()
+    next.played = std.f64.min(REPLAY_MS, r.played + ms)
+    next.at = r.moment_at(next.played / REPLAY_MS)
+    next.playing = next.played < REPLAY_MS
+    s.replay = .Some(move next)
+}
+
+/// Playing again from the end starts over.
+pub fn State.play_or_pause(mut s: State) {
+    let .Some(r) = s.replay else { return }
+    let next = r.clone()
+    if r.at >= r.last() {
+        next.at = 0.0
+        next.played = 0.0
+    }
+    next.playing = !r.playing
+    s.replay = .Some(move next)
+}
+
+/// Where the keys are in the replay: left then top, in the order of `KEYS`.
+pub fn Replay.now(r: Replay) -> Vec<f64> {
+    let size = keystroke.KEY_COUNT * 2
+    let from = r.at.to_u64()
+    let to = std.num.min(from + 1, r.saved.len() - 1)
+    let part = r.at - from.to_f64()
+    let out: Vec<f64> = []
+    for i in 0..size { out.push(std.f64.lerp(r.spots[from * size + i], r.spots[to * size + i], part)) }
+    out
+}
+
+/// What is happening at this moment, in words.
+pub fn Replay.story(r: Replay) -> str {
+    let i = (r.at + 0.5).to_u64()
+    if i == 0 { return "This is QWERTY, to compare with." }
+    if r.at >= r.last() { return "Done. This was the best of ${(keystroke.Search {}).restarts} tries, each from a different start." }
+    if i >= r.swaps_from { return "Swap ${i - r.swaps_from + 1} of ${r.saved.len() - r.swaps_from}. Two keys trade places whenever that lowers the effort." }
+    if i + 1 == r.swaps_from { return "Every key takes the place it leans toward most." }
+    let step = (i - 1) * keystroke.STEPS_PER_MOMENT
+    if step == 0 { return "Every key starts undecided, so they all gather in the middle." }
+    "Step ${step} of ${(keystroke.Search {}).steps}. Each key drifts toward the places that suit your text."
+}
+
+priv fn Replay.score(r: Replay) -> str {
+    let saved = r.saved[(r.at + 0.5).to_u64()]
+    "${whole(saved)}% ${if saved < 0.0 { "more" } else { "less" }} effort than QWERTY"
+}
+
+pub fn draw_replay(r: Replay, mut v: web.View<Msg>) {
+    let low: f64 = 0.0
+    let high: f64 = 1.0
+    for x in r.saved {
+        low = std.f64.min(low, x)
+        high = std.f64.max(high, x)
+    }
+    let height: fn(f64, f64, f64) -> f64 = { x, low, high => 6.0 + (CHART_H - 12.0) * (high - x) / (high - low) }
+    let line = ""
+    for i in 0..r.saved.len() {
+        line.push("${if i == 0 { "M" } else { "L" }}${fixed(i.to_f64() / r.last() * CHART_W, 1)} ${fixed(height(r.saved[i], low, high), 1)}")
+    }
+    v.div(class: "replay", role: "group", label: "Optimizer replay") { v =>
+        v.div(class: "scores") { v =>
+            v.cls_text("strong", "", r.score())
+            v.span { v => v.text("if it stopped here") }
+        }
+        v.el("svg", decorative: true) { v =>
+            v.attr("viewBox", "0 0 ${fixed(CHART_W, 0)} ${fixed(CHART_H, 0)}")
+            v.attr("preserveAspectRatio", "none")
+            v.el("line", class: "zero") { v =>
+                v.attr("x1", "0")
+                v.attr("x2", fixed(CHART_W, 0))
+                v.attr("y1", fixed(height(0.0, low, high), 1))
+                v.attr("y2", fixed(height(0.0, low, high), 1))
+            }
+            v.el("path") { v => v.attr("d", line) }
+            v.el("line", class: "now") { v =>
+                v.attr("x1", fixed(r.at / r.last() * CHART_W, 1))
+                v.attr("x2", fixed(r.at / r.last() * CHART_W, 1))
+                v.attr("y1", "0")
+                v.attr("y2", fixed(CHART_H, 0))
+            }
+        }
+        v.div(class: "tools") { v =>
+            v.button("play", if r.playing { "Pause" } else if r.at >= r.last() { "Play again" } else { "Play" }, .Play)
+            v.button("leave", "Close", .Leave)
+        }
+        v.cls_text("p", "about", r.story())
+    }
+}

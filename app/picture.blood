@@ -1,0 +1,66 @@
+/// The picture of the keyboard a visitor can save. Drawn here, so nothing leaves the browser.
+namespace app
+
+const PICTURE_W: u64 = 1600
+const PICTURE_H: u64 = 900
+const ADDRESS: str = "janokasu.github.io/Typing-Project"
+const MARGIN: f64 = 96.0
+
+const BLUE: Color = Color { r: 0x23u8, g: 0x47u8, b: 0xc5u8 }
+const WHITE: Color = Color { r: 255u8, g: 255u8, b: 255u8 }
+const PALE: Color = Color { r: 0xd5u8, g: 0xddu8, b: 0xfau8 }
+const FAINT: Color = Color { r: 0xa9u8, g: 0xb9u8, b: 0xf0u8 }
+const YELLOW: Color = Color { r: 0xffu8, g: 0xd4u8, b: 0x3bu8 }
+const CAP: Color = Color { r: 0x15u8, g: 0x2au8, b: 0x80u8 }
+const CAP_SIDE: Color = Color { r: 0x0cu8, g: 0x1au8, b: 0x55u8 }
+const UNUSED: Color = Color { r: 0x1eu8, g: 0x3du8, b: 0xacu8 }
+const UNUSED_SIDE: Color = Color { r: 0x1au8, g: 0x35u8, b: 0x96u8 }
+
+priv fn heading(s: State) -> str {
+    match s.board {
+        .Qwerty => "My typing on QWERTY",
+        .Colemak => "My typing on Colemak",
+        .Yours => "A keyboard arranged for my typing",
+        .Books => "My typing on a keyboard for ${s.model.books} books",
+    }
+}
+
+priv fn subheading(s: State) -> str {
+    if s.board is .Qwerty { return "Each thread joins two characters typed in a row" }
+    let saved = s.saved(s.shown_slots())
+    "An estimated ${whole(saved)}% ${if saved < 0.0 { "more" } else { "less" }} finger effort than QWERTY"
+}
+
+/// The keyboard as it stands once the keys have settled, as the bytes of a PNG file.
+pub fn State.picture(s: State) -> Vec<u8> fails { image.Error } {
+    let c = Canvas.new(PICTURE_W, PICTURE_H, BLUE)
+    c.write(heading(s), MARGIN, 142.0, 72.0, WHITE)
+    c.write(subheading(s), MARGIN, 204.0, 36.0, PALE)
+
+    let zoom = (PICTURE_W.to_f64() - 2.0 * MARGIN) / WIDTH
+    let top: f64 = 280.0
+    let slots = s.shown_slots()
+    for key in 0..keystroke.KEY_COUNT {
+        let (x, y) = slot_spot(slots[key])
+        let left = MARGIN + x * zoom
+        let used = s.chars[key] > 0
+        let radius = 9.0 * zoom
+        c.fill(Shape.card(left, top + y * zoom, KEY_W * zoom, KEY_H * zoom, radius), if used { CAP_SIDE } else { UNUSED_SIDE })
+        c.fill(Shape.card(left, top + y * zoom, KEY_W * zoom, (KEY_H - 7.0) * zoom, radius), if used { CAP } else { UNUSED })
+    }
+    let spots = settled(slots)
+    for arc in arcs(s.threads(), spots) {
+        c.fill(
+            Shape.arc((MARGIN + arc.from.0 * zoom, top + arc.from.1 * zoom), (MARGIN + arc.bend.0 * zoom, top + arc.bend.1 * zoom), (MARGIN + arc.to.0 * zoom, top + arc.to.1 * zoom), arc.width * zoom),
+            YELLOW,
+            arc.opacity,
+        )
+    }
+    for key in 0..keystroke.KEY_COUNT {
+        let (x, y) = slot_spot(slots[key])
+        c.write(keystroke.key_name(key), MARGIN + (x + 10.0) * zoom, top + (y + 27.0) * zoom, 27.0 * zoom, if s.chars[key] > 0 { WHITE } else { FAINT })
+    }
+    c.write("Keystroke", MARGIN, 832.0, 36.0, WHITE)
+    c.write(ADDRESS, PICTURE_W.to_f64() - MARGIN - width_of(ADDRESS, 30.0), 832.0, 30.0, PALE)
+    image.png_encode(image.Image { w: PICTURE_W.to_u32(), h: PICTURE_H.to_u32(), pixels: c.pixels.clone() })?
+}
