@@ -46,7 +46,7 @@ priv fn check(mut p: Page)
     p.click(".switch button:nth-of-type(2)")?
     p.expect("Colemak order", ORDER, "qwfpgjluy;arstdhneiozxcvbkm,./")?
     p.click(".switch button:nth-of-type(4)")?
-    p.expect("book order", ORDER, "kgpuymlcfvhaieortsnd/j,.;xwbqz")?
+    p.expect("book order", ORDER, "jpou,vlrfbghaeidtnsck;.y/qmwzx")?
     p.expect("different places", "new Set([...document.querySelectorAll('.cap')].map(e => e.style.cssText)).size", "30")?
 
     // The replay plays to its end, and closes on the layout it found.

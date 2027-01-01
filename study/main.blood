@@ -1,0 +1,89 @@
+/// Measures what makes a key or a pair hard to type, and checks that the optimizer's weights
+/// still match. Downloads about 2 GB on its first run.
+///
+///     blood run --release study.main
+namespace study
+
+const DIR: str = "data/study"
+/// Logs of 10,165 people typing, part of the 136 Million Keystrokes data (Dhakal and others,
+/// 2018, free for non-commercial use), as corrected by Williams and others for the Typability
+/// Index. The revisions are fixed, so the data never changes under us.
+const TYPING: str = "https://github.com/EA-Williams/The-Typability-Index"
+const TYPING_REVISION: str = "b95043cc90b4c5b3171026ed19c074c94a1da6f8"
+const COMFORT: str = "https://raw.githubusercontent.com/binarybottle/keyboard_layout_scorers/179e1c08b220ae1b02f6c425a7d1cbd1150c1db2/prep/input/comfort_keypair_scores_24keys.csv"
+
+priv fn run_program(name: str, move args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command(name)
+    cmd.args = move args
+    let _ = std.sys.Process.run(cmd)?
+}
+
+priv fn download() needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.sys.Nonzero } {
+    std.sys.Fs.make_dir_all("${DIR}/typing")?
+    if !std.sys.Fs.exists("${DIR}/typing/data")? {
+        std.sys.Stdio.write_out("Downloading the typing logs\n")?
+        run_program("git", ["-C", "${DIR}/typing", "init", "-q"])?
+        run_program("git", ["-C", "${DIR}/typing", "fetch", "-q", "--depth", "1", TYPING, TYPING_REVISION])?
+        run_program("git", ["-C", "${DIR}/typing", "checkout", "-q", "FETCH_HEAD"])?
+    }
+    if !std.sys.Fs.exists("${DIR}/comfort.csv")? {
+        run_program("curl", ["-fsSL", "--remove-on-error", "--retry", "2", "-o", "${DIR}/comfort.csv", COMFORT])?
+    }
+}
+
+priv fn fixed(x: f64) -> str { std.text.fmt_f64_fixed(x, 1) }
+
+/// Whether the optimizer uses this number, to the nearest whole one.
+priv fn matches(name: str, found: f64, used: f64) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let same = std.f64.round(found) == used
+    std.sys.Stdio.write_out("  ${name}: ${fixed(found)}, and the optimizer uses ${fixed(used)}${if same { "" } else { "  <- DIFFERENT" }}\n")?
+    same
+}
+
+/// Returns whether every weight matches.
+priv fn run() -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, Tangled }
+{
+    download()?
+    let timings = Timings.new()
+    let people: u64 = 0
+    for folder in ["fixed_parsing_issues", "fixed_timestamp_error_codes"] {
+        for entry in std.sys.Fs.list("${DIR}/typing/data/${folder}")? {
+            let log = std.text.from_utf8_lossy(std.sys.Fs.read("${DIR}/typing/data/${folder}/${entry.name}")?)
+            timings.add(read_typist(log))
+            people += 1
+        }
+    }
+    let (speed, pairs) = timings.fit()?
+    std.sys.Stdio.write_out("${timings.total()} gaps from ${timings.paces.len()} practiced typists of ${people}, typically ${middle(timings.paces)} ms\n")?
+    std.sys.Stdio.write_out("What slows a pair down, in milliseconds (${pairs} pairs, ${fixed(speed.explained * 100.0)}% explained)\n")?
+    for i in 0..CAUSES.len() { std.sys.Stdio.write_out("  ${CAUSES[i]}: ${fixed(speed.sizes[i])} +/- ${fixed(speed.margins[i])}\n")? }
+
+    let (rows, comfort, compared) = rows_per_dislike(std.sys.Fs.read_text("${DIR}/comfort.csv")?)?
+    let step = rows * speed.sizes[5]
+    std.sys.Stdio.write_out("One step of dislike feels like crossing ${std.text.fmt_f64_fixed(rows, 2)} rows (${compared} pairs, ${fixed(comfort.explained * 100.0)}% explained), so it costs ${fixed(step)}\n")?
+
+    std.sys.Stdio.write_out("Weights\n")?
+    let good = matches("Same hand", speed.sizes[4], keystroke.SAME_HAND)?
+    good = matches("Each row crossed", speed.sizes[5], keystroke.PER_ROW)? && good
+    good = matches("Same finger", speed.sizes[6], keystroke.SAME_FINGER)? && good
+    let costs = reaches(step)
+    for i in 0..costs.len() {
+        let slot = i / 5 * keystroke.COLS + i % 5
+        good = matches("Press ${keystroke.QWERTY[slot..slot + 1]}", costs[i], keystroke.slot_effort(slot))? && good
+    }
+    good
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            if run()? { 0 } else { std.sys.Stdio.eprintln("core/optimize.blood no longer matches the study"); 1 }
+        } catch {
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("Could not use ${path}: ${kind}"); 1 }
+            std.sys.Nonzero { .. } => { std.sys.Stdio.eprintln("A download failed. Delete ${DIR} and try again."); 1 }
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("Expected UTF-8 text"); 1 }
+            Tangled { column } => { std.sys.Stdio.eprintln("The data cannot tell cause ${column} from the others"); 1 }
+        }
+    }
+}

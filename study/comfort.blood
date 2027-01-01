@@ -1,0 +1,75 @@
+/// Which keys and pairs people say are comfortable, from the Typing Preference Study.
+namespace study
+
+/// How strongly people preferred each key when they compared doubled letters such as "ff" and
+/// "dd", in log-odds. From table 1A (the volunteers, 756 comparisons) of "Engram Scoring
+/// Empirical Basis" in github.com/binarybottle/keyboard_layout_scorers, by Arno Klein, MIT.
+/// Only the left hand was asked about.
+const LIKED: [(str, f64); 12] = [
+    ("q", -3.1336), ("w", -0.2378), ("e", 1.3611), ("r", 0.5306),
+    ("a", -0.6876), ("s", 1.0758), ("d", 3.0926), ("f", 4.1765),
+    ("z", -2.6231), ("x", -3.3430), ("c", -0.8196), ("v", 0.6083),
+]
+
+/// Of 804 choices, the share that went to the pair without a key in the inner column.
+const AVOIDED_INNER: f64 = 0.654
+
+priv fn liked(key: str) -> Option<f64> {
+    for (name, score) in LIKED {
+        if key == name { return .Some(score) }
+    }
+    .None
+}
+
+/// How much less a key is liked than "f", the favourite.
+priv fn dislike(key: str) -> Option<f64> {
+    let .Some(score) = liked(key) else { return .None }
+    let .Some(best) = liked("f") else { return .None }
+    .Some(best - score)
+}
+
+/// How many crossed rows feel as bad as one step of dislike for a key. `table` scores the
+/// comfort of every pair, one on each line: the pair, its score, and how sure that is.
+pub fn rows_per_dislike(table: str) -> (f64, Fit, u64) fails { Tangled } {
+    let slots = keystroke.qwerty_slots()
+    let rows: Vec<Vec<f64>> = []
+    let results: Vec<f64> = []
+    for line in table.lines() {
+        let parts = line.split(",")
+        if parts.len() == 3 && parts[0].len() == 2 {
+            let pair = std.text.ascii_lower_str(parts[0])
+            let a = pair[0..1].clone()
+            let b = pair[1..2].clone()
+            if dislike(a) is .Some(x) {
+                if dislike(b) is .Some(y) {
+                    let from = slots[keystroke.key_index(a.byte(0)) ?? 0]
+                    let to = slots[keystroke.key_index(b.byte(0)) ?? 0]
+                    let (_, crossed, one_finger) = demands(from, to)
+                    rows.push([1.0, if a == b { 1.0 } else { 0.0 }, if one_finger { 1.0 } else { 0.0 }, crossed.to_f64(), (x + y) / 2.0])
+                    results.push(std.num.parse_f64(parts[1]) catch { std.Malformed { .. } => 0.0 })
+                }
+            }
+        }
+    }
+    let fit = least_squares(rows, results)?
+    (fit.sizes[4] / fit.sizes[3], fit, rows.len())
+}
+
+/// The cost of pressing each place on the left hand, when one step of dislike costs `step`.
+/// The favourite key costs 1. Nobody compared single keys of the inner column, so each costs
+/// what its row does on average, plus how much people avoided pairs that use one.
+pub fn reaches(step: f64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for row in ["qwer", "asdf", "zxcv"] {
+        let sum: f64 = 0.0
+        for i in 0..4 {
+            let cost = step * (dislike(row[i..i + 1]) ?? 0.0)
+            sum += cost
+            out.push(1.0 + cost)
+        }
+        // Those pairs had one key that differed, while "ff" and "dd" differ in both.
+        let avoided = 2.0 * std.f64.ln(AVOIDED_INNER / (1.0 - AVOIDED_INNER))
+        out.push(1.0 + sum / 4.0 + step * avoided)
+    }
+    out
+}

@@ -1,7 +1,7 @@
 /// Keystroke: a typing-pattern explorer written in Blood.
 Workspace {
     toolchain: "0.0.28"
-    members: ["core", "app", "site", "train", "serve", "browser"]
+    members: ["core", "app", "site", "train", "serve", "browser", "study"]
     grants: [
         Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
         Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
