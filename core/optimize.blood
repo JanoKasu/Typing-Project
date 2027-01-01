@@ -12,10 +12,10 @@ pub const COLS: u64 = 10
 pub const QWERTY: str = "qwertyuiopasdfghjkl;zxcvbnm,./"
 
 const CELLS: u64 = 900
-const SAME_FINGER_PENALTY: f64 = 2.0
-const ALTERNATION_COST: f64 = 0.1
+pub const SAME_FINGER_PENALTY: f64 = 2.0
+pub const ALTERNATION_COST: f64 = 0.1
 /// Weight of slot effort against pair travel. Keeps frequent keys on the home row.
-const EFFORT_WEIGHT: f64 = 3.0
+pub const EFFORT_WEIGHT: f64 = 3.0
 
 @derive(Copy, Eq, Show)
 pub struct Search {
@@ -56,7 +56,8 @@ priv fn travel_cost(a: u64, b: u64) -> f64 {
     if finger(col_a) == finger(col_b) { distance + SAME_FINGER_PENALTY } else { distance }
 }
 
-priv fn slot_effort(slot: u64) -> f64 {
+/// How far a slot is from where the fingers rest, and how weak its finger is. Set by hand.
+pub fn slot_effort(slot: u64) -> f64 {
     let row: f64 = match slot / COLS { 0 => 1.0, 1 => 0.0, _ => 1.5 }
     let col = slot % COLS
     let from_edge = if col < 5 { col } else { 9 - col }

@@ -66,6 +66,48 @@ priv fn draw_step(title: str, mut v: web.View<()>, body: (mut web.View<()>) -> (
     }
 }
 
+/// What the effort estimate adds up, with the cost of reaching each key.
+priv fn draw_effort(m: keystroke.Model, mut v: web.View<()>) {
+    let most: f64 = 0.0
+    for slot in 0..keystroke.KEY_COUNT { most = std.f64.max(most, keystroke.slot_effort(slot)) }
+    v.div(id: "effort", class: "effort") { v =>
+        v.div { v =>
+            v.h3 { v => v.text("How finger effort is estimated") }
+            v.p { v => v.text("Every arrangement gets a score made of two parts. Lower is easier.") }
+            v.ul { v =>
+                v.li { v =>
+                    v.strong { v => v.text("Reaching a key.") }
+                    v.text(" The middle row costs least, then the top, then the bottom. Little fingers cost more than index fingers. The picture shows the cost of each place.")
+                }
+                v.li { v =>
+                    v.strong { v => v.text("Moving to the next key.") }
+                    v.text(" Changing hands costs only ${plain(keystroke.ALTERNATION_COST)}. Staying on one hand costs the distance in key widths, plus ${plain(keystroke.SAME_FINGER_PENALTY)} more if the same finger has to move.")
+                }
+            }
+            v.p { v => v.text("Each cost is multiplied by how often that key or pair appears in the text being scored, whether that is yours or all ${app.grouped(m.metrics.characters)} characters of the books. Reaching then counts ${plain(keystroke.EFFORT_WEIGHT)} times as much as moving. These costs were set by hand. They are not measurements of people typing, so treat the percentages as a way to compare arrangements, not as time saved.") }
+            v.p { v => v.text("The book counts come from the Common Pile, a public collection of openly licensed text. The ${m.corpus.books.len()} books were picked by hand to be long and modern, and only their paragraphs of prose were counted.") }
+        }
+        v.el("figure") { v =>
+            v.ol(class: "reach", label: "Cost of reaching each place, row by row") { v =>
+                for slot in 0..keystroke.KEY_COUNT {
+                    let cost = keystroke.slot_effort(slot)
+                    v.li(class: if cost > most * 0.55 { "hard" } else { "" }) { v =>
+                        v.attr("style", "--cost:${std.text.fmt_f64_fixed(cost / most * 100.0, 0)}%")
+                        v.text(plain(cost))
+                    }
+                }
+            }
+            v.el("figcaption") { v => v.text("Cost of reaching each place on the keyboard. Darker is harder.") }
+        }
+    }
+}
+
+/// 3.0 as "3" and 0.1 as "0.1".
+pub fn plain(x: f64) -> str {
+    let text = std.text.fmt_f64_fixed(x, 1)
+    if text.ends_with(".0") { text[0..text.len() - 2].clone() } else { text }
+}
+
 /// Every book with its authors and license, as the licenses ask.
 priv fn draw_credits(books: Vec<keystroke.Book>, mut v: web.View<()>) {
     v.el("details", class: "credits") { v =>
@@ -114,6 +156,7 @@ priv fn draw_story(m: keystroke.Model, mut v: web.View<()>) {
                 v.h3 { v => v.text("What is counted") }
                 v.p { v => v.text("Only the letters a to z and , . / ; are counted, and capitals count as small letters. Anything else is skipped, so a pair can cross a space but not a new line. A pair counts the same in either order. The match is the cosine similarity of the two sets of pairs. The keyboard shows the 28 most frequent pairs until you select a key. The arrangements are for exploring, not advice to switch.") }
             }
+            draw_effort(m, mut v)
             draw_credits(books, mut v)
         }
     }
@@ -124,7 +167,7 @@ priv fn draw_footer(mut v: web.View<()>) {
         v.div(class: "wrap") { v =>
             v.span { v =>
                 v.text("Made by ")
-                v.link(AUTHOR) { v => v.text("JanoKasu") }
+                v.link(AUTHOR) { v => v.text("Ian McCracken") }
             }
             v.link(SOURCE) { v => v.text("Read the source on GitHub") }
         }
