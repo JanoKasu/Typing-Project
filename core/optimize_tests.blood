@@ -37,26 +37,27 @@ test "Colemak holds every key once" {
 }
 
 test "watching a search gives the same answer and ends on it" {
-    let spots: Vec<f64> = []
-    for slot in 0..KEY_COUNT {
-        spots.push((slot % COLS).to_f64())
-        spots.push((slot / COLS).to_f64())
-    }
     let p = Problem.new(count_text("how vexingly quick daft zebras jump"))
-    let (slots, moments) = p.watch(spots, steps: 30, restarts: 2)
+    let (slots, t) = p.watch(steps: 30, restarts: 2)
     assert slots == p.solve(steps: 30, restarts: 2)
 
-    // Every key starts undecided, near the middle of the grid.
-    let first = moments[0]
-    for k in 0..KEY_COUNT { assert first.at[k * 2] > 3.0 && first.at[k * 2] < 6.0 }
+    // Every place starts open to every key, and ends up favoring one.
+    assert t.moments.len() == 11
+    for x in t.moments[0].odds { assert x < 0.1 }
+    let sum: f64 = 0.0
+    for x in t.moments[10].odds { sum += x }
+    assert sum / 30.0 > 0.2
 
-    let last = moments[moments.len() - 1]
-    assert last.cost == p.cost(slots)
-    assert last.at == placed(slots, spots)
+    assert t.order.len() == KEY_COUNT
+    assert t.moments[10].cost == p.cost(t.rounded)
 
-    // Ten steps of descent, the rounded layout, then only swaps that help.
-    for i in 11..moments.len() {
-        assert moments[i].swaps
-        assert moments[i].cost < moments[i - 1].cost
+    // Replaying the swaps gives the final layout, and each one helps.
+    let replayed = t.rounded.clone()
+    let cost = p.cost(replayed)
+    for x in t.swaps {
+        swap(mut replayed, x.a, x.b)
+        assert x.cost < cost
+        cost = x.cost
     }
+    assert replayed == slots
 }

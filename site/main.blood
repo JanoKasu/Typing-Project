@@ -197,10 +197,21 @@ priv fn draw_footer(mut v: web.View<()>) {
     }
 }
 
+/// `app/replay.blood` quotes a line that `core/optimize.blood` no longer has.
+@derive(Show)
+pub struct StaleQuote { pub line: str }
+
 priv fn build(base_path: str) needs { std.sys.Fs, std.sys.Stdio }
-    fails { std.sys.IoError, std.Malformed, std.json.Bad, keystroke.BadModel }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, keystroke.BadModel, StaleQuote }
 {
     let model = std.json.decode<keystroke.Model>(std.sys.Fs.read_text("data/model.json")?)?
+    // The replay quotes the optimizer, so the quotes must still be true.
+    let source = std.sys.Fs.read_text("core/optimize.blood")?
+    for step in app.steps() {
+        for (_, line) in step.code {
+            if !source.contains(line) { fail StaleQuote { line: line.clone() } }
+        }
+    }
     let out = web.build.Site.new(OUT_DIR)
     out.clean = true
     out.prune = false
@@ -258,6 +269,7 @@ pub fn main() -> u8 {
         } catch {
             std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("Could not use ${path}: ${kind}"); 1 }
             keystroke.BadModel { reason } => { std.sys.Stdio.eprintln("The saved model is damaged: ${reason}"); 1 }
+            StaleQuote { line } => { std.sys.Stdio.eprintln("app/replay.blood quotes a line that is no longer in core/optimize.blood: ${line}"); 1 }
             std.Malformed { .. } | std.json.Bad { .. } => { std.sys.Stdio.eprintln("The saved model is not valid JSON"); 1 }
         }
     }
