@@ -2,7 +2,7 @@ namespace app
 
 priv fn model() -> Props {
     let c = keystroke.count_text("the hen and the hat, then the heath")
-    Props { chars: c.chars.clone(), pairs: c.pairs.clone(), slots: keystroke.qwerty_slots(), books: 5, improvement: 39 }
+    Props { chars: c.chars.clone(), pairs: c.pairs.clone(), slots: keystroke.qwerty_slots(), books: 5 }
 }
 
 test "numbers are grouped" {
@@ -11,14 +11,68 @@ test "numbers are grouped" {
     assert grouped(1234567) == "1,234,567"
 }
 
+/// Runs the keys' move to its end, as the browser does frame by frame.
+priv fn finish_move(mut t: web.TestApp<State, Msg>) {
+    for _ in 0..200 {
+        if t.state().moved < 1.0 { t.send(.Frame(16.0)) }
+    }
+}
+
+test "the page opens with an example, then shows the keys moving once" {
+    let t = web.TestApp.new(app(), model())?
+    assert t.state().text == Sample.Novel.text()
+    assert percent_match(t.state()) is .Some(_)
+    assert t.state().opening
+    let qwerty = t.state().spots()
+    t.tick("open")
+    assert t.state().board == .Yours
+    assert !t.state().opening
+    assert !t.state().waiting
+    // The keys start from where they were and end somewhere else.
+    assert t.state().spots() == qwerty
+    finish_move(mut t)
+    assert t.state().moved == 1.0
+    assert t.state().spots() != qwerty
+}
+
+test "acting first stops the opening move" {
+    let t = web.TestApp.new(app(), model())?
+    t.send(.Typed("hen"))
+    assert !t.state().opening
+    assert t.state().board == .Qwerty
+}
+
+test "keys jump into place when motion is reduced" {
+    let t = web.TestApp.new(app(), model(), web.Env { motion: .Reduced })?
+    assert !t.state().opening
+    t.send(.Show(.Yours))
+    assert t.state().moved == 1.0
+    assert t.state().shown_slots() == t.state().slots
+}
+
+test "changing course mid-move starts from where the keys are" {
+    let t = web.TestApp.new(app(), model())?
+    t.send(.Show(.Yours))
+    t.send(.Frame(300.0))
+    let partway = t.state().spots()
+    t.send(.Show(.Qwerty))
+    assert t.state().spots() == partway
+}
+
 test "typing updates the score, then the layout after a pause" {
     let t = web.TestApp.new(app(), model())?
+    t.send(.Show(.Yours))
+    t.send(.Clear)
+    assert t.state().text == ""
+    assert t.state().slots.is_empty()
     assert percent_match(t.state()) is .None
+    assert t.state().threads().is_empty()
+
     t.send(.Typed("he"))
     let forward = percent_match(t.state())
     assert forward is .Some(_)
-    assert t.state().slots.is_empty()
-    t.tick("solve-1")
+    assert t.state().waiting
+    t.tick("solve-2")
     assert t.state().slots.len() == keystroke.KEY_COUNT
     assert !t.state().waiting
 
@@ -30,9 +84,38 @@ test "typing updates the score, then the layout after a pause" {
         assert t.state().text == sample.text()
         assert percent_match(t.state()) is .Some(_)
     }
+}
 
-    t.send(.Clear)
-    assert t.state().text == ""
-    assert t.state().slots.is_empty()
-    assert percent_match(t.state()) is .None
+test "selecting a key shows only its threads" {
+    let t = web.TestApp.new(app(), model())?
+    assert t.state().threads().len() == TOP_THREADS
+    let e = keystroke.key_index('e') ?? 0
+    t.send(.Pick(e))
+    for p in t.state().threads() { assert p.a == e || p.b == e }
+    t.send(.Pick(e))
+    assert t.state().picked is .None
+
+    // A tie names every key, in the order of the pairs, and a doubled letter joins nothing.
+    t.send(.Typed("held"))
+    assert t.state().picked is .None
+    t.send(.Pick(e))
+    assert about_key(t.state(), e) == "“e” appears once, most often beside l and h."
+    t.send(.Typed("ee"))
+    t.send(.Pick(e))
+    assert about_key(t.state(), e) == "“e” appears 2 times, never beside a different key."
+    t.send(.Pick(0))
+    assert about_key(t.state(), 0) == "“a” is not in this text."
+}
+
+test "the page draws with text, without it and with one letter" {
+    let t = web.TestApp.new(app(), model())?
+    assert t.render_html().contains("Pairs you use more")
+    for text in ["", "a", "aa", "ab"] {
+        t.send(.Typed(text.clone()))
+        for board in [Board.Qwerty, Board.Yours, Board.Books] {
+            t.send(.Show(board))
+            assert !t.render_html().contains("NaN")
+            assert !t.render_html().contains("inf%")
+        }
+    }
 }

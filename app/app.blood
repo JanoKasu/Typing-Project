@@ -1,6 +1,9 @@
 /// State and events for the interactive page.
 namespace app
 
+/// How long the keys take to move.
+const MOVE_MS: f64 = 900.0
+
 /// Something to try without typing.
 @derive(Copy, Eq, Show)
 pub enum Sample {
@@ -24,8 +27,20 @@ pub struct Props {
     pub pairs: Vec<u64>
     pub slots: Vec<u64>
     pub books: u64
-    /// Percent lower cost than QWERTY.
-    pub improvement: u64
+}
+
+/// The arrangement the keyboard shows.
+@derive(Copy, Eq, Show, web.Wire)
+pub enum Board {
+    Qwerty
+    /// Solved for the visitor's text.
+    Yours
+    /// Trained on the books.
+    Books
+}
+
+impl Default for Board {
+    fn default() -> Board { .Qwerty }
 }
 
 @derive(Eq, Show, Default, web.Wire)
@@ -38,6 +53,15 @@ pub struct State {
     /// Counts edits, so each one restarts the wait before solving.
     pub edits: u64
     pub waiting: bool
+    pub board: Board
+    /// The selected key, if any.
+    pub picked: Option<u64>
+    /// Where each key was when it last set off, and how much of the move is done, from 0 to 1.
+    pub start: Vec<f64>
+    pub moved: f64
+    /// The page opens on QWERTY, then shows the keys moving once, unless the visitor acts first.
+    pub opening: bool
+    pub still: bool
     pub model: Props
 }
 
@@ -47,6 +71,11 @@ pub enum Msg {
     Try(Sample)
     Clear
     Solve
+    Show(Board)
+    Pick(u64)
+    Open
+    /// Milliseconds since the last frame.
+    Frame(f64)
 }
 
 pub fn State.counts(s: State) -> keystroke.Counts {
@@ -57,17 +86,45 @@ pub fn Props.counts(p: Props) -> keystroke.Counts {
     keystroke.Counts { chars: p.chars.clone(), pairs: p.pairs.clone() }
 }
 
+/// Opens with an example, so there is something to see at once.
 pub fn init(move p: Props) -> State {
-    let empty = keystroke.Counts.new()
+    let text = Sample.Novel.text()
+    let counts = keystroke.count_text(text)
     State {
-        text: "",
-        chars: empty.chars.clone(),
-        pairs: empty.pairs.clone(),
+        text,
+        chars: counts.chars.clone(),
+        pairs: counts.pairs.clone(),
         slots: [],
         edits: 0,
-        waiting: false,
+        waiting: true,
+        board: .Qwerty,
+        picked: .None,
+        start: [],
+        moved: 1.0,
+        opening: false,
+        still: false,
         model: move p,
     }
+}
+
+pub fn mount(mut s: State, env: web.Env, mut cmds: web.Cmds<Msg>) {
+    s.still = !(env.motion is .Full)
+    s.opening = !s.still
+}
+
+/// The slot each key is in, or heading for.
+pub fn State.shown_slots(s: State) -> Vec<u64> {
+    match s.board {
+        .Yours if !s.slots.is_empty() => s.slots.clone(),
+        .Books => s.model.slots.clone(),
+        _ => keystroke.qwerty_slots(),
+    }
+}
+
+/// Leaves the keys where they are now, ready to move to wherever `shown_slots` says next.
+priv fn State.set_off(mut s: State, from: Vec<f64>) {
+    s.start = from.clone()
+    s.moved = if s.still { 1.0 } else { 0.0 }
 }
 
 priv fn State.set_text(mut s: State, move text: str) {
@@ -78,11 +135,40 @@ priv fn State.set_text(mut s: State, move text: str) {
     s.pairs = counts.pairs.clone()
     s.edits += 1
     s.waiting = has_pairs
-    if !has_pairs { s.slots = [] }
+    s.picked = .None
+    if !has_pairs {
+        let from = s.spots()
+        s.slots = []
+        if s.board is .Yours { s.set_off(from) }
+    }
+}
+
+priv fn State.solve(mut s: State) {
+    let from = s.spots()
+    s.waiting = false
+    s.slots = keystroke.Problem.new(s.counts()).solve()
+    if s.board is .Yours { s.set_off(from) }
+}
+
+priv fn State.show(mut s: State, board: Board) {
+    if s.board == board { return }
+    let from = s.spots()
+    s.board = board
+    if s.waiting && board is .Yours { s.solve() }
+    s.set_off(from)
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
     match move msg {
+        .Frame(ms) => {
+            s.moved = std.f64.min(1.0, s.moved + ms / MOVE_MS)
+            return
+        }
+        .Solve => {
+            s.solve()
+            return
+        }
+        .Open => s.show(.Yours),
         .Typed(text) => s.set_text(move text),
         .Try(sample) => {
             s.set_text(sample.text())
@@ -92,20 +178,21 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
             s.set_text("")
             cmds.focus(web.Id.root().child("text"))
         }
-        .Solve => {
-            s.waiting = false
-            s.slots = keystroke.Problem.new(s.counts()).solve()
-        }
+        .Show(board) => s.show(board),
+        .Pick(key) => { s.picked = if s.picked == .Some(key) { .None } else { .Some(key) } }
     }
+    s.opening = false
 }
 
 /// Solving takes a moment, so wait for a pause in typing.
 pub fn listen(s: State, mut sub: web.Subs<Msg>) {
     if s.waiting { sub.after("solve-${s.edits}", std.time.millis(250), .Solve) }
+    if s.opening { sub.after("open", std.time.millis(1400), .Open) }
+    if s.moved < 1.0 { sub.animation_frame({ e => .Frame(e.dt_ms.to_f64()) }) }
 }
 
 pub fn app() -> web.App<State, Msg, Props> {
-    web.App.from("keystroke", init, draw, on).listen(listen)
+    web.App.from("keystroke", init, draw, on).listen(listen).on_mount(mount)
 }
 
 @export("bw_call")

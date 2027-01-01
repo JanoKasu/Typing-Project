@@ -32,3 +32,21 @@ test "a pair is named in its more common order" {
     let top = count_text("the then he eh")
     assert top.ranked()[0] == Pair { a: 7, b: 4, count: 4 }
 }
+
+test "differences run from most overused to most underused" {
+    let d = differences(count_text("ababab"), count_text("abcd"))
+    // "ababab" is all ab; "abcd" is a third each of ab, bc and cd.
+    assert d.len() == 3
+    assert d[0].a == 0 && d[0].b == 1
+    assert d[0].mine == 1.0
+    assert d[1].mine == 0.0
+    assert d[1].a == 1 && d[1].b == 2
+    assert d[2].a == 2 && d[2].b == 3
+}
+
+test "a difference is named the way it was typed" {
+    let d = differences(count_text("ht"), count_text("th"))
+    assert d.len() == 1
+    assert key_name(d[0].a) == "h"
+    assert d[0].mine == d[0].theirs
+}

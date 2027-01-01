@@ -1,0 +1,158 @@
+/// The keyboard: keys that move between arrangements, and threads joining the pairs in the text.
+namespace app
+
+const WIDTH: f64 = 800.0
+const HEIGHT: f64 = 266.0
+const PITCH_X: f64 = 76.0
+const PITCH_Y: f64 = 88.0
+const KEY_W: f64 = 69.0
+const KEY_H: f64 = 79.0
+/// Threads shown while no key is selected. More than this is a tangle.
+const TOP_THREADS: u64 = 28
+
+/// The left and top of a slot, with each row set in like a real keyboard.
+priv fn slot_spot(slot: u64) -> (f64, f64) {
+    let inset: f64 = match slot / keystroke.COLS { 0 => 0.0, 1 => 18.0, _ => 44.0 }
+    (inset + (slot % keystroke.COLS).to_f64() * PITCH_X, (slot / keystroke.COLS).to_f64() * PITCH_Y)
+}
+
+/// Starts and stops gently.
+priv fn ease(t: f64) -> f64 { std.f64.smoothstep(0.0, 1.0, std.f64.smoothstep(0.0, 1.0, t)) }
+
+/// Where every key is at this moment: left then top, in the order of `KEYS`.
+pub fn State.spots(s: State) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let slots = s.shown_slots()
+    let part = ease(s.moved)
+    for key in 0..keystroke.KEY_COUNT {
+        let (x, y) = slot_spot(slots[key])
+        if s.moved >= 1.0 || s.start.is_empty() {
+            out.push(x)
+            out.push(y)
+        } else {
+            out.push(std.f64.lerp(s.start[key * 2], x, part))
+            out.push(std.f64.lerp(s.start[key * 2 + 1], y, part))
+        }
+    }
+    out
+}
+
+/// The pairs to draw as threads, strongest first. A doubled letter has nothing to join.
+pub fn State.threads(s: State) -> Vec<keystroke.Pair> {
+    let out: Vec<keystroke.Pair> = []
+    for p in s.counts().ranked() {
+        if p.a != p.b {
+            match s.picked {
+                .Some(key) => { if p.a == key || p.b == key { out.push(p) } }
+                .None => { if out.len() < TOP_THREADS { out.push(p) } }
+            }
+        }
+    }
+    out
+}
+
+/// "d", "d and l" or "d, l and s".
+priv fn listed(names: Vec<str>) -> str {
+    let out = ""
+    for i in 0..names.len() {
+        if i > 0 { out.push(if i + 1 == names.len() { " and " } else { ", " }) }
+        out.push(names[i])
+    }
+    out
+}
+
+/// What the selected key is most often next to.
+priv fn about_key(s: State, key: u64) -> str {
+    let name = keystroke.key_name(key)
+    let n = s.chars[key]
+    if n == 0 { return "“${name}” is not in this text." }
+    let times = if n == 1 { "once" } else { "${grouped(n)} times" }
+    let threads = s.threads()
+    if threads.is_empty() { return "“${name}” appears ${times}, never beside a different key." }
+    let names: Vec<str> = []
+    for p in threads {
+        if p.count == threads[0].count { names.push(keystroke.key_name(if p.a == key { p.b } else { p.a })) }
+    }
+    if names.len() > 3 { return "“${name}” appears ${times}, beside ${names.len()} different keys equally often." }
+    "“${name}” appears ${times}, most often beside ${listed(names)}."
+}
+
+/// How the arrangement shown compares with QWERTY for this text. An estimate, to explore with.
+priv fn about_board(s: State) -> str {
+    if s.counts().total_pairs() == 0 { return "Type something and its threads will appear here." }
+    let name = match s.board {
+        .Qwerty => return "Choose an arrangement to watch the keys move, or select a key to follow its threads.",
+        .Yours if s.slots.is_empty() => return "Finding an arrangement for your text.",
+        .Yours => "Arranged for your text",
+        .Books => "Arranged for the books",
+    }
+    let problem = keystroke.Problem.new(s.counts())
+    let saved = 1.0 - problem.cost(s.shown_slots()) / problem.cost(keystroke.qwerty_slots())
+    let size = (std.f64.max(saved, -saved) * 100.0 + 0.5).to_u64()
+    "${name}. Typing your text would take about ${size}% ${if saved < 0.0 { "more" } else { "less" }} finger effort than on QWERTY, by our estimate."
+}
+
+priv fn draw_switch(s: State, mut v: web.View<Msg>) {
+    v.div(class: "switch", role: "group", label: "Keyboard arrangement") { v =>
+        for (key, name, board) in [("qwerty", "QWERTY", Board.Qwerty), ("yours", "For your text", Board.Yours), ("books", "For the books", Board.Books)] {
+            v.button_with(key, .Show(board)) { v =>
+                v.aria(.Pressed(s.board == board))
+                v.text(name)
+            }
+        }
+    }
+}
+
+pub fn draw_board(s: State, mut v: web.View<Msg>) {
+    let spots = s.spots()
+    let order = keystroke.keys_by_slot(s.shown_slots())
+    draw_switch(s, mut v)
+    v.div(class: "board", role: "group", label: "Keyboard") { v =>
+        for key in order {
+            let name = keystroke.key_name(key)
+            let id = "key-${key}"
+            let used = s.chars[key] > 0
+            v.button_with(id, .Pick(key), class: if used { "cap used" } else { "cap" }, label: name) { v =>
+                v.aria(.Pressed(s.picked == .Some(key)))
+                v.attr("style", "left:${fixed(spots[key * 2] / WIDTH * 100.0, 2)}%;top:${fixed(spots[key * 2 + 1] / HEIGHT * 100.0, 2)}%")
+            }
+        }
+        v.el("svg", decorative: true) { v =>
+            v.attr("viewBox", "0 0 ${fixed(WIDTH, 0)} ${fixed(HEIGHT, 0)}")
+            draw_threads(s, spots, mut v)
+            for key in 0..keystroke.KEY_COUNT {
+                let id = "name-${key}"
+                let class = if s.picked == .Some(key) { "picked" } else if s.chars[key] > 0 { "used" } else { "" }
+                v.el("text", key: id, class: class) { v =>
+                    v.attr("x", fixed(spots[key * 2] + 10.0, 1))
+                    v.attr("y", fixed(spots[key * 2 + 1] + 27.0, 1))
+                    v.text(keystroke.key_name(key))
+                }
+            }
+        }
+    }
+    v.p(class: "about") { v =>
+        v.attr("aria-live", "polite")
+        v.text(if s.picked is .Some(key) { about_key(s, key) } else { about_board(s) })
+    }
+}
+
+/// Arcs from key to key, strongest on top.
+priv fn draw_threads(s: State, spots: Vec<f64>, mut v: web.View<Msg>) {
+    let threads = s.threads()
+    for back in 0..threads.len() {
+        let p = threads[threads.len() - 1 - back]
+        let strength = p.count.to_f64() / threads[0].count.to_f64()
+        let x1 = spots[p.a * 2] + KEY_W * 0.62
+        let y1 = spots[p.a * 2 + 1] + KEY_H * 0.56
+        let x2 = spots[p.b * 2] + KEY_W * 0.62
+        let y2 = spots[p.b * 2 + 1] + KEY_H * 0.56
+        let lift = std.f64.min(60.0, std.f64.hypot(x2 - x1, y2 - y1) * 0.28)
+        let id = "thread-${std.num.min(p.a, p.b)}-${std.num.max(p.a, p.b)}"
+        v.el("path", key: id) { v =>
+            v.attr("d", "M${fixed(x1, 1)} ${fixed(y1, 1)}Q${fixed((x1 + x2) / 2.0, 1)} ${fixed((y1 + y2) / 2.0 - lift, 1)} ${fixed(x2, 1)} ${fixed(y2, 1)}")
+            v.attr("stroke-width", fixed(0.9 + 7.1 * strength * strength.sqrt(), 2))
+            v.attr("stroke-opacity", fixed(0.5 + 0.5 * strength, 2))
+        }
+    }
+}

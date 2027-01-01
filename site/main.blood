@@ -8,8 +8,13 @@ const OUT_DIR: str = "target/site"
 const WASM_PATH: str = "target/keystroke.wasm"
 const ORIGIN: str = "https://janokasu.github.io"
 const FAVICON: str = """
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#111512" stroke="#c6ed91" stroke-width="2"/><text x="16" y="22" text-anchor="middle" font-family="Georgia, serif" font-size="19" fill="#c6ed91">k</text></svg>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#0c1a55"/><rect width="32" height="28" rx="6" fill="#2347c5"/><path d="M5 20Q16 2 27 20M5 20Q11 12 17 21" fill="none" stroke="#ffd43b" stroke-width="3.5" stroke-linecap="round"/></svg>
     """
+
+const SOURCE: str = "https://github.com/JanoKasu/Typing-Project"
+const AUTHOR: str = "https://github.com/JanoKasu"
+const TITLE: str = "Keystroke: see the shape of your typing"
+const ABOUT: str = "Type anything and watch it become threads on a keyboard, then see the keys rearrange to suit it."
 
 priv fn props(m: keystroke.Model) -> app.Props fails { keystroke.BadModel } {
     let counts = m.counts()?
@@ -18,74 +23,77 @@ priv fn props(m: keystroke.Model) -> app.Props fails { keystroke.BadModel } {
         pairs: counts.pairs.clone(),
         slots: m.slots()?,
         books: m.corpus.books.len(),
-        improvement: (m.metrics.improvement * 100.0 + 0.5).to_u64(),
     }
+}
+
+/// "Moby Dick; Or, The Whale" as "Moby Dick".
+pub fn short_title(title: str) -> str {
+    let end = title.find(";") ?? title.len()
+    title[0..end].clone()
 }
 
 priv fn draw_header(home: str, mut v: web.View<()>) {
-    v.header(class: "site-header") { v =>
-        v.link(home, class: "brand", label: "Keystroke home") { v =>
-            v.span(class: "brand-icon", decorative: true) { v =>
-                v.text("k")
-                v.span { v => v.text(".") }
-            }
-            v.span { v =>
-                v.text("keystroke")
-                v.cls_text("span", "brand-dot", ".")
-            }
-        }
-        v.span(class: "header-note") { v =>
-            v.span(class: "live-dot") { v => v.text("") }
-            v.text(" A LIVE TYPING EXPERIMENT")
-        }
-    }
-}
-
-priv fn draw_intro(mut v: web.View<()>) {
-    v.section(class: "intro") { v =>
-        v.div { v =>
-            v.p(class: "eyebrow") { v =>
-                v.span(class: "eyebrow-line") { v => v.text("") }
-                v.text(" WORDS, DECODED")
-            }
-            v.h1 { v =>
-                v.text("Every keystroke")
-                v.br()
-                v.em { v => v.text("tells a story.") }
-            }
-            v.p(class: "intro-copy") { v => v.text("Type anything and see which character pairs you reach for, then compare them with the patterns in five classic books.") }
-        }
-        v.div(class: "intro-aside", decorative: true) { v =>
-            v.cls_text("span", "aside-mark", "Aa")
-            v.span { v =>
-                v.text("YOUR WORDS,")
-                v.br()
-                v.text("IN A NEW LIGHT.")
+    v.header { v =>
+        v.div(class: "wrap") { v =>
+            v.link(home, class: "brand") { v => v.text("Keystroke") }
+            v.nav(label: "Page") { v =>
+                v.link("#made") { v => v.text("How it was made") }
+                v.link(SOURCE) { v => v.text("Source code") }
             }
         }
     }
 }
 
-priv fn draw_notes(mut v: web.View<()>) {
-    v.section(class: "explainer") { v =>
-        v.span(class: "explainer-icon", decorative: true) { v => v.text("i") }
-        v.p { v =>
-            v.strong { v => v.text("A note on the data.") }
-            v.text(" Capital and small letters count as the same. Only the letters a to z and ")
-            v.code { v => v.text(", . / ;") }
-            v.text(" are counted. Anything else is skipped, so pairs can cross spaces but not new lines. The networks show the 60 most frequent pairs. The match score is the cosine similarity between the two sets of pair counts. The keyboards come from gradient descent on an estimate of finger travel; they are for exploring, not advice to switch. The books are from Project Gutenberg. Keystroke is written in Blood, from the training to this page.")
+priv fn draw_step(title: str, mut v: web.View<()>, body: (mut web.View<()>) -> ()) {
+    v.li { v =>
+        v.h3 { v => v.text(title) }
+        v.p { v => body(mut v) }
+    }
+}
+
+priv fn draw_story(m: keystroke.Model, mut v: web.View<()>) {
+    let books = m.corpus.books
+    let saved = (m.metrics.improvement * 100.0 + 0.5).to_u64()
+    v.section(id: "made", class: "made") { v =>
+        v.div(class: "wrap") { v =>
+            v.h2 { v => v.text("How it was made") }
+            v.ol(class: "steps") { v =>
+                draw_step("It read ${books.len()} books", mut v) { v =>
+                    for i in 0..books.len() {
+                        if i > 0 { v.text(if i + 1 == books.len() { " and " } else { ", " }) }
+                        v.link(books[i].url) { v => v.text(short_title(books[i].title)) }
+                    }
+                    v.text(", all from Project Gutenberg.")
+                }
+                draw_step("It counted every pair", mut v) { v =>
+                    v.text("${app.grouped(m.metrics.characters)} characters make ${app.grouped(m.metrics.unique_digrams)} different pairs. That table is the whole model your text is compared with.")
+                }
+                draw_step("It arranged the keys", mut v) { v =>
+                    v.text("Gradient descent nudges all ${keystroke.KEY_COUNT} keys toward their best places at once, then swaps polish the result. For these books that is about ${saved}% less finger effort than QWERTY, by our estimate. Your text gets its own arrangement in your browser.")
+                }
+                draw_step("It is written in Blood", mut v) { v =>
+                    v.text("The training, the tests, this page and its local server are all in ")
+                    v.link("https://github.com/anomalyco/blood") { v => v.text("Blood") }
+                    v.text(", a young language that compiles to WebAssembly.")
+                }
+            }
+            v.div(class: "notes") { v =>
+                v.h3 { v => v.text("What is counted") }
+                v.p { v => v.text("Only the letters a to z and , . / ; are counted, and capitals count as small letters. Anything else is skipped, so a pair can cross a space but not a new line. A pair counts the same in either order. The match is the cosine similarity of the two sets of pairs. The keyboard shows the 28 most frequent pairs until you select a key. The arrangements are for exploring, not advice to switch.") }
+            }
         }
     }
 }
 
 priv fn draw_footer(mut v: web.View<()>) {
     v.footer { v =>
-        v.span { v =>
-            v.text("KEYSTROKE ")
-            v.cls_text("span", "accent", "/")
-            v.text(" A TYPING EXPERIMENT")
+        v.div(class: "wrap") { v =>
+            v.span { v =>
+                v.text("Made by ")
+                v.link(AUTHOR) { v => v.text("JanoKasu") }
+            }
+            v.link(SOURCE) { v => v.text("Read the source on GitHub") }
         }
-        v.span { v => v.text("MADE FOR CURIOUS MINDS ✳") }
     }
 }
 
@@ -100,31 +108,41 @@ priv fn build(base_path: str) needs { std.sys.Fs, std.sys.Stdio }
     out.base_path = base_path.clone()
     out.emit_cf_headers = false
     out.emit_manifest = false
-    let css = out.add_asset("styles.css", "site/styles.css")?
+    let font = out.add_asset("familjen-grotesk.woff2", "site/fonts/familjen-grotesk.woff2")?
+    let styles = std.sys.Fs.read_text("site/styles.css")?.replace("FONT_URL", font)
+    let css = out.add_asset_bytes("styles.css", std.bytes.of_str(styles))
+    out.add_raw_file("share.png", "site/share.png")?
+    out.add_raw_file("font-license.txt", "site/fonts/LICENSE.txt")?
     let wasm = out.add_asset("keystroke.wasm", WASM_PATH)?
     let icon = out.add_asset_bytes("favicon.svg", std.bytes.of_str(FAVICON))
     let home = out.url("/")
     let head = web.Head {
-        title: "Keystroke | A live typing experiment",
-        description: "Compare your typing patterns with a model trained on classic literature.",
+        title: TITLE,
+        description: ABOUT,
         canonical: out.canonical("/"),
         icons: web.Icons { svg: icon },
-        color_scheme: "dark",
-        theme_color: "#111512",
+        color_scheme: "light",
+        theme_color: "#2347c5",
         styles: [css.clone()],
         preload: wasm,
+        preload_fonts: [font.clone()],
+        social: web.Social {
+            card: .LargeImage,
+            site_name: "Keystroke",
+            image: out.canonical("/share.png"),
+            image_width: 1200,
+            image_height: 630,
+            image_alt: "A blue keyboard with yellow threads joining the letters of a sentence",
+        },
     }
     let saved = props(model)?
     out.add_page("/", head) { v =>
-        v.div(class: "page") { v =>
-            draw_header(home, mut v)
-            v.main { v =>
-                draw_intro(mut v)
-                v.mount(app.app().with(saved.clone()), src: wasm, build_id: "1", boot: .Eager)
-                draw_notes(mut v)
-            }
-            draw_footer(mut v)
+        draw_header(home, mut v)
+        v.main { v =>
+            v.mount(app.app().with(saved.clone()), src: wasm, build_id: "1", boot: .Eager)
+            draw_story(model, mut v)
         }
+        draw_footer(mut v)
     }
     let report = out.build()?
     std.sys.Stdio.write_out(report.format_table())?

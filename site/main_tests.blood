@@ -1,0 +1,6 @@
+namespace site
+
+test "book titles lose their subtitles" {
+    assert short_title("Moby Dick; Or, The Whale") == "Moby Dick"
+    assert short_title("Pride and Prejudice") == "Pride and Prejudice"
+}
