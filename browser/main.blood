@@ -9,7 +9,7 @@ namespace browser
 
 const BASE: str = "/Typing-Project"
 const PORT: u64 = 8017
-const CLEAR: str = ".samples .clear"
+const CLEAR: str = ".private .clear"
 const PRESSED: str = ".switch [aria-pressed='true']"
 const SCORE: str = "document.querySelector('#match-score').textContent"
 /// Reads the keys off the screen, row by row.
@@ -92,7 +92,8 @@ priv fn start(program: str, profile: str) -> (std.sys.IoChild, str)
     cmd.args = ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--remote-debugging-port=0", "--user-data-dir=${profile}", "about:blank"]
     let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
     let output = std.bytes.Bytes.new()
-    for _ in 0..200 {
+    // A busy GitHub runner has taken longer than 20 seconds, so allow a minute.
+    for _ in 0..600 {
         let _ = try { child.read_stderr_within(mut output, 100000000)? } catch { std.sys.IoError { .. } => 0 }
         let text = std.text.from_utf8_lossy(output.view_of())
         for line in text.lines() {
@@ -102,7 +103,7 @@ priv fn start(program: str, profile: str) -> (std.sys.IoChild, str)
         }
     }
     child.abort()
-    fail Failed { reason: "the browser did not start" }
+    fail Failed { reason: "the browser did not start. It said: ${std.text.from_utf8_lossy(output.view_of())}" }
 }
 
 priv fn find_browser() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, Failed } {

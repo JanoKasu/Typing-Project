@@ -46,9 +46,11 @@ priv fn draw_input(s: State, mut v: web.View<Msg>) {
             v.button("novel", "A novel", .Try(.Novel))
             v.button("code", "Some code", .Try(.Code))
             v.button("message", "A message", .Try(.Message))
+        }
+        v.div(class: "private") { v =>
+            v.span { v => v.text("Your text never leaves your browser.") }
             v.button("clear", "Clear", .Clear, disabled: s.text.is_empty(), class: "clear")
         }
-        v.cls_text("p", "private", "Your text stays in your browser and is never stored.")
     }
 }
 
