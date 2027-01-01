@@ -19,10 +19,12 @@ pub fn grouped(n: u64) -> str {
 
 priv fn fixed(x: f64, places: u64) -> str { std.text.fmt_f64_fixed(x, places) }
 
+/// How closely the text matches what it is compared with, if both have any pairs.
 pub fn percent_match(s: State) -> Option<u64> {
     let mine = s.counts()
-    if mine.total_pairs() == 0 { return .None }
-    .Some((keystroke.similarity(mine, s.model.counts()) * 100.0 + 0.5).to_u64())
+    let theirs = s.baseline()
+    if mine.total_pairs() == 0 || theirs.total_pairs() == 0 { return .None }
+    .Some((keystroke.similarity(mine, theirs) * 100.0 + 0.5).to_u64())
 }
 
 pub fn draw(s: State, mut v: web.View<Msg>) {
@@ -54,12 +56,39 @@ priv fn draw_input(s: State, mut v: web.View<Msg>) {
     }
 }
 
-/// What makes this text different from the books.
+/// The counts on the other side of the comparison.
+pub fn State.baseline(s: State) -> keystroke.Counts {
+    match s.against {
+        .Books => s.model.counts(),
+        .Other if s.other_chars.is_empty() => keystroke.Counts.new(),
+        .Other => keystroke.Counts { chars: s.other_chars.clone(), pairs: s.other_pairs.clone() },
+    }
+}
+
+priv fn draw_against(s: State, mut v: web.View<Msg>) {
+    v.div(class: "against", role: "group", label: "Compare your text with") { v =>
+        v.span { v => v.text("Compare your text with") }
+        for (key, name, against) in [("with-books", "${s.model.books} books", Against.Books), ("with-other", "Another text", Against.Other)] {
+            v.button_with(key, .Compare(against)) { v =>
+                v.aria(.Pressed(s.against == against))
+                v.text(name)
+            }
+        }
+    }
+    if s.against is .Other {
+        v.field("other", "Text to compare with", s.other, kind: .Area, placeholder: "Type or paste a second text", autocomplete: "off", attrs: [("spellcheck", "false")]) { move t => .TypedOther(move t) }
+    }
+}
+
+/// What makes this text different from the books, or from a second text.
 priv fn draw_apart(s: State, mut v: web.View<Msg>) {
     let mine = s.counts()
+    let theirs = s.baseline()
+    let with_books = s.against is .Books
     v.h2 { v => v.text("What sets your text apart") }
+    draw_against(s, mut v)
     let .Some(score) = percent_match(s) else {
-        v.p(class: "empty") { v => v.text("Type at least two letters, or try an example, to compare your text with ${s.model.books} modern books.") }
+        v.p(class: "empty") { v => v.text(if with_books { "Type at least two letters, or try an example, to compare your text with ${s.model.books} modern books." } else { "Type at least two letters in both texts to compare them." }) }
         return
     }
     let ranked = mine.ranked()
@@ -67,16 +96,17 @@ priv fn draw_apart(s: State, mut v: web.View<Msg>) {
         v.el("strong", id: "match-score") { v => v.text("${score}%") }
         v.p { v =>
             v.strong { v =>
+                let subject = if with_books { "the books" } else { "the other text" }
                 v.text(match score {
-                    n if n >= 85 => "Very close to how the books are written.",
-                    n if n >= 60 => "Some habits in common with the books.",
-                    _ => "Quite different from the books.",
+                    n if n >= 85 => "Very close to ${subject}.",
+                    n if n >= 60 => "Some habits in common with ${subject}.",
+                    _ => "Quite different from ${subject}.",
                 })
             }
-            v.text(" That is how closely your pairs match ${s.model.books} modern books. You typed ${grouped(mine.total_chars())} characters and ${grouped(ranked.len())} different pairs, most often “${pair_name(ranked[0].a, ranked[0].b)}”.")
+            v.text(" That is how closely your pairs match ${if with_books { "${s.model.books} modern books" } else { "the other text" }}. You typed ${grouped(mine.total_chars())} characters and ${grouped(ranked.len())} different pairs, most often “${pair_name(ranked[0].a, ranked[0].b)}”.")
         }
     }
-    let differences = keystroke.differences(mine, s.model.counts())
+    let differences = keystroke.differences(mine, theirs)
     let more: Vec<keystroke.Difference> = []
     let fewer: Vec<keystroke.Difference> = []
     for i in 0..std.num.min(TOP_DIFFERENCES, differences.len()) {
@@ -85,16 +115,21 @@ priv fn draw_apart(s: State, mut v: web.View<Msg>) {
         if high.mine > high.theirs { more.push(high) }
         if low.mine < low.theirs { fewer.push(low) }
     }
+    if more.is_empty() && fewer.is_empty() {
+        v.p { v => v.text("The two texts use every pair equally often.") }
+        return
+    }
     let most: f64 = 0.0
     for d in more { most = std.f64.max(most, std.f64.max(d.mine, d.theirs)) }
     for d in fewer { most = std.f64.max(most, std.f64.max(d.mine, d.theirs)) }
+    let who = if with_books { "Books" } else { "Other" }
     v.div(class: "sides") { v =>
-        draw_side("more", "Pairs you use more", more, most, mut v)
-        draw_side("fewer", "Pairs you use less", fewer, most, mut v)
+        draw_side("more", "Pairs you use more", who, more, most, mut v)
+        draw_side("fewer", "Pairs you use less", who, fewer, most, mut v)
     }
 }
 
-priv fn draw_side(id: str, title: str, list: Vec<keystroke.Difference>, most: f64, mut v: web.View<Msg>) {
+priv fn draw_side(id: str, title: str, who: str, list: Vec<keystroke.Difference>, most: f64, mut v: web.View<Msg>) {
     v.div(id: id) { v =>
         v.h3 { v => v.text(title) }
         v.ol(label: title) { v =>
@@ -104,7 +139,7 @@ priv fn draw_side(id: str, title: str, list: Vec<keystroke.Difference>, most: f6
                     v.cls_text("span", "pair", name)
                     v.div(class: "bars") { v =>
                         draw_bar("yours", "You", d.mine, most, mut v)
-                        draw_bar("theirs", "Books", d.theirs, most, mut v)
+                        draw_bar("theirs", who, d.theirs, most, mut v)
                     }
                 }
             }

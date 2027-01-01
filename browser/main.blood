@@ -43,9 +43,32 @@ priv fn check(mut p: Page)
     // Switching arrangements moves every key to a place of its own.
     p.click(".switch button:nth-of-type(1)")?
     p.expect("QWERTY order", ORDER, "qwertyuiopasdfghjkl;zxcvbnm,./")?
-    p.click(".switch button:nth-of-type(3)")?
+    p.click(".switch button:nth-of-type(2)")?
+    p.expect("Colemak order", ORDER, "qwfpgjluy;arstdhneiozxcvbkm,./")?
+    p.click(".switch button:nth-of-type(4)")?
     p.expect("book order", ORDER, "kgpuymlcfvhaieortsnd/j,.;xwbqz")?
     p.expect("different places", "new Set([...document.querySelectorAll('.cap')].map(e => e.style.cssText)).size", "30")?
+
+    // The replay plays, moves with its slider, and closes on the layout it found.
+    p.click(".tools button:nth-of-type(1)")?
+    p.expect("replay moves", "document.querySelector('.replay input').value > 3", "true")?
+    p.expect("slider", "(() => { const e = document.querySelector('.replay input'); if (e.type != 'range') return e.type; e.value = e.max; e.dispatchEvent(new Event('input', { bubbles: true })); return 'range' })()", "range")?
+    p.expect("replay ends", "document.querySelector('.replay .about').textContent.startsWith('Done.')", "true")?
+    p.click(".replay .tools button:nth-of-type(2)")?
+    p.expect_count(".replay", 0)?
+    p.expect_text(PRESSED, "For your text")?
+
+    // The picture is a real PNG, made on the page.
+    p.expect("watch for a file", "(window.made = '', window.keep ??= URL.createObjectURL, URL.createObjectURL = b => { b.arrayBuffer().then(a => window.made = b.type + ' ' + new TextDecoder().decode(a.slice(1, 4))); return window.keep.call(URL, b) }, 'ready')", "ready")?
+    p.click(".tools button:nth-of-type(2)")?
+    p.expect("picture", "window.made", "image/png PNG")?
+
+    // A second text can stand in for the books.
+    p.click(".against button:nth-of-type(2)")?
+    p.expect_count(".apart textarea", 1)?
+    p.expect("labels", "document.querySelector('.theirs').textContent.startsWith('Other')", "true")?
+    p.click(".against button:nth-of-type(1)")?
+    p.expect_count(".apart textarea", 0)?
 
     // Selecting a key follows its threads, and selecting it again lets go.
     p.click(".cap[aria-label='w']")?

@@ -6,7 +6,9 @@
 
 Type anything and watch it become threads on a keyboard. Each thread joins two
 characters you typed one after the other. Then see the keys rearrange to suit your
-text, and find out which pairs set it apart from 60 modern books.
+text, and find out which pairs set it apart from 60 modern books, or from a second
+text of your own. You can save the keyboard as a picture, too. The picture never
+includes your text.
 
 It is a way to explore typing patterns, not a pitch for a new keyboard layout. Your
 text is analyzed in your browser and is never uploaded or saved.
@@ -15,6 +17,10 @@ text is analyzed in your browser and is never uploaded or saved.
 
 - **An optimizer that runs as you type.** It places all 30 keys at once with gradient
   descent, then polishes the result with swaps ([`core/optimize.blood`](core/optimize.blood)).
+  Press **Watch the optimizer work** to replay the search, step by step
+  ([`app/replay.blood`](app/replay.blood)).
+- **Pictures drawn from scratch.** The saved picture is drawn pixel by pixel, letters
+  included, by a small drawing surface in Blood ([`app/canvas.blood`](app/canvas.blood)).
 - **A model from real books.** Training reads 60 openly licensed books from 2014 to 2025
   and counts 55,263,505 characters ([`train/`](train/main.blood)).
 - **One language throughout.** The training, the page, its server and its tests,
@@ -105,7 +111,7 @@ characters are skipped, so pairs can cross spaces but not new lines. A pair and
 its reverse share one count and are named in their more common order. The match
 score is the cosine similarity between your pair counts and the model's. The lists of
 pairs you use more and less compare each pair's share of your text with its share of
-the books.
+the books, or of your second text.
 
 The optimizer gives every key a slot on a 3 by 10 grid. It lowers a cost made of
 finger travel between common pairs and the effort of reaching each slot, using

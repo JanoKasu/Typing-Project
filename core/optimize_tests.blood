@@ -30,3 +30,33 @@ test "the same seed gives the same layout" {
     let p = Problem.new(count_text("pack my box with five dozen liquor jugs"))
     assert p.solve(steps: 10, restarts: 1) == p.solve(steps: 10, restarts: 1)
 }
+
+test "Colemak holds every key once" {
+    assert is_layout(slots_of(COLEMAK))
+    assert keys_by_slot(slots_of(COLEMAK))[10] == 0
+}
+
+test "watching a search gives the same answer and ends on it" {
+    let spots: Vec<f64> = []
+    for slot in 0..KEY_COUNT {
+        spots.push((slot % COLS).to_f64())
+        spots.push((slot / COLS).to_f64())
+    }
+    let p = Problem.new(count_text("how vexingly quick daft zebras jump"))
+    let (slots, moments) = p.watch(spots, steps: 30, restarts: 2)
+    assert slots == p.solve(steps: 30, restarts: 2)
+
+    // Every key starts undecided, near the middle of the grid.
+    let first = moments[0]
+    for k in 0..KEY_COUNT { assert first.at[k * 2] > 3.0 && first.at[k * 2] < 6.0 }
+
+    let last = moments[moments.len() - 1]
+    assert last.cost == p.cost(slots)
+    assert last.at == placed(slots, spots)
+
+    // Ten steps of descent, the rounded layout, then only swaps that help.
+    for i in 11..moments.len() {
+        assert moments[i].swaps
+        assert moments[i].cost < moments[i - 1].cost
+    }
+}

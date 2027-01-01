@@ -19,8 +19,20 @@ priv fn slot_spot(slot: u64) -> (f64, f64) {
 /// Starts and stops gently.
 priv fn ease(t: f64) -> f64 { std.f64.smoothstep(0.0, 1.0, std.f64.smoothstep(0.0, 1.0, t)) }
 
+/// Where every key rests in a layout: left then top, in the order of `KEYS`.
+pub fn settled(slots: Vec<u64>) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for slot in slots {
+        let (x, y) = slot_spot(slot)
+        out.push(x)
+        out.push(y)
+    }
+    out
+}
+
 /// Where every key is at this moment: left then top, in the order of `KEYS`.
 pub fn State.spots(s: State) -> Vec<f64> {
+    if s.replay is .Some(r) { return r.now() }
     let out: Vec<f64> = []
     let slots = s.shown_slots()
     let part = ease(s.moved)
@@ -85,16 +97,15 @@ priv fn about_board(s: State) -> str {
         .Yours if s.slots.is_empty() => return "Finding an arrangement for your text.",
         .Yours => "Arranged for your text",
         .Books => "Arranged for the books",
+        .Colemak => "Colemak is a popular alternative to QWERTY",
     }
-    let problem = keystroke.Problem.new(s.counts())
-    let saved = 1.0 - problem.cost(s.shown_slots()) / problem.cost(keystroke.qwerty_slots())
-    let size = (std.f64.max(saved, -saved) * 100.0 + 0.5).to_u64()
-    "${name}. Typing your text would take about ${size}% ${if saved < 0.0 { "more" } else { "less" }} finger effort than on QWERTY, by our estimate."
+    let saved = s.saved(s.shown_slots())
+    "${name}. Typing your text would take about ${whole(saved)}% ${if saved < 0.0 { "more" } else { "less" }} finger effort than on QWERTY, by our estimate."
 }
 
 priv fn draw_switch(s: State, mut v: web.View<Msg>) {
     v.div(class: "switch", role: "group", label: "Keyboard arrangement") { v =>
-        for (key, name, board) in [("qwerty", "QWERTY", Board.Qwerty), ("yours", "For your text", Board.Yours), ("books", "For the books", Board.Books)] {
+        for (key, name, board) in [("qwerty", "QWERTY", Board.Qwerty), ("colemak", "Colemak", Board.Colemak), ("yours", "For your text", Board.Yours), ("books", "For the books", Board.Books)] {
             v.button_with(key, .Show(board)) { v =>
                 v.aria(.Pressed(s.board == board))
                 v.text(name)
@@ -131,15 +142,34 @@ pub fn draw_board(s: State, mut v: web.View<Msg>) {
             }
         }
     }
+    if s.replay is .Some(r) {
+        draw_replay(r, mut v)
+        return
+    }
     v.p(class: "about") { v =>
         v.attr("aria-live", "polite")
         v.text(if s.picked is .Some(key) { about_key(s, key) } else { about_board(s) })
     }
+    let empty = s.counts().total_pairs() == 0
+    v.div(class: "tools") { v =>
+        v.button("watch", "Watch the optimizer work", .Watch, disabled: empty)
+        v.button("save", "Save as picture", .Save, disabled: empty)
+    }
 }
 
-/// Arcs from key to key, strongest on top.
-priv fn draw_threads(s: State, spots: Vec<f64>, mut v: web.View<Msg>) {
-    let threads = s.threads()
+/// One thread, ready to draw: it runs between two keys and bends toward a point above them.
+pub struct Arc {
+    pub id: str
+    pub from: (f64, f64)
+    pub bend: (f64, f64)
+    pub to: (f64, f64)
+    pub width: f64
+    pub opacity: f64
+}
+
+/// An arc for each thread, strongest last so that it is drawn on top.
+pub fn arcs(threads: Vec<keystroke.Pair>, spots: Vec<f64>) -> Vec<Arc> {
+    let out: Vec<Arc> = []
     for back in 0..threads.len() {
         let p = threads[threads.len() - 1 - back]
         let strength = p.count.to_f64() / threads[0].count.to_f64()
@@ -148,11 +178,24 @@ priv fn draw_threads(s: State, spots: Vec<f64>, mut v: web.View<Msg>) {
         let x2 = spots[p.b * 2] + KEY_W * 0.62
         let y2 = spots[p.b * 2 + 1] + KEY_H * 0.56
         let lift = std.f64.min(60.0, std.f64.hypot(x2 - x1, y2 - y1) * 0.28)
-        let id = "thread-${std.num.min(p.a, p.b)}-${std.num.max(p.a, p.b)}"
-        v.el("path", key: id) { v =>
-            v.attr("d", "M${fixed(x1, 1)} ${fixed(y1, 1)}Q${fixed((x1 + x2) / 2.0, 1)} ${fixed((y1 + y2) / 2.0 - lift, 1)} ${fixed(x2, 1)} ${fixed(y2, 1)}")
-            v.attr("stroke-width", fixed(0.9 + 7.1 * strength * strength.sqrt(), 2))
-            v.attr("stroke-opacity", fixed(0.5 + 0.5 * strength, 2))
+        out.push(Arc {
+            id: "thread-${std.num.min(p.a, p.b)}-${std.num.max(p.a, p.b)}",
+            from: (x1, y1),
+            bend: ((x1 + x2) / 2.0, (y1 + y2) / 2.0 - lift),
+            to: (x2, y2),
+            width: 0.9 + 7.1 * strength * strength.sqrt(),
+            opacity: 0.5 + 0.5 * strength,
+        })
+    }
+    out
+}
+
+priv fn draw_threads(s: State, spots: Vec<f64>, mut v: web.View<Msg>) {
+    for arc in arcs(s.threads(), spots) {
+        v.el("path", key: arc.id) { v =>
+            v.attr("d", "M${fixed(arc.from.0, 1)} ${fixed(arc.from.1, 1)}Q${fixed(arc.bend.0, 1)} ${fixed(arc.bend.1, 1)} ${fixed(arc.to.0, 1)} ${fixed(arc.to.1, 1)}")
+            v.attr("stroke-width", fixed(arc.width, 2))
+            v.attr("stroke-opacity", fixed(arc.opacity, 2))
         }
     }
 }

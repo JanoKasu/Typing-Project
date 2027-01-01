@@ -112,10 +112,105 @@ test "the page draws with text, without it and with one letter" {
     assert t.render_html().contains("Pairs you use more")
     for text in ["", "a", "aa", "ab"] {
         t.send(.Typed(text.clone()))
-        for board in [Board.Qwerty, Board.Yours, Board.Books] {
+        for board in [Board.Qwerty, Board.Colemak, Board.Yours, Board.Books] {
             t.send(.Show(board))
             assert !t.render_html().contains("NaN")
             assert !t.render_html().contains("inf%")
         }
     }
+}
+
+/// Plays the replay to its end, as the browser does frame by frame.
+priv fn finish_replay(mut t: web.TestApp<State, Msg>) {
+    for _ in 0..3000 {
+        if t.state().is_playing() { t.send(.Frame(16.0)) }
+    }
+}
+
+test "the replay starts on QWERTY and ends on the text's own layout" {
+    let t = web.TestApp.new(app(), model())?
+    let qwerty = t.state().spots()
+    t.send(.Watch)
+    assert t.state().is_playing()
+    assert t.state().spots() == qwerty
+    finish_replay(mut t)
+    let .Some(r) = t.state().replay else { assert false; return }
+    assert r.at == r.last()
+    assert t.state().spots() == settled(t.state().slots)
+    assert r.story().starts_with("Done.")
+    let end = r.saved[r.saved.len() - 1]
+    let gap = end - t.state().saved(t.state().slots)
+    assert gap < 0.000001 && gap > -0.000001
+    assert t.state().slots == keystroke.Problem.new(t.state().counts()).solve()
+}
+
+test "the replay can be paused, moved through and left" {
+    let t = web.TestApp.new(app(), model())?
+    t.send(.Watch)
+    t.send(.Play)
+    assert !t.state().is_playing()
+    t.send(.Seek("7"))
+    assert t.state().replay is .Some(r) && r.at == 7.0
+    t.send(.Seek("99999"))
+    assert t.state().replay is .Some(r) && r.at == r.last()
+    t.send(.Play)
+    assert t.state().replay is .Some(r) && r.at == 0.0
+    t.send(.Leave)
+    assert t.state().replay is .None
+    t.send(.Watch)
+    t.send(.Typed("new text"))
+    assert t.state().replay is .None
+}
+
+test "the replay waits to be played when motion is reduced" {
+    let t = web.TestApp.new(app(), model(), web.Env { motion: .Reduced })?
+    t.send(.Watch)
+    assert t.state().replay is .Some(_)
+    assert !t.state().is_playing()
+}
+
+test "two texts can be compared" {
+    let t = web.TestApp.new(app(), model())?
+    let books = percent_match(t.state())
+    t.send(.Compare(.Other))
+    assert t.state().other == Sample.Message.text()
+    t.send(.TypedOther(Sample.Novel.text()))
+    assert percent_match(t.state()) == .Some(100)
+    assert t.render_html().contains("use every pair equally often")
+    t.send(.TypedOther(""))
+    assert percent_match(t.state()) is .None
+    t.send(.Compare(.Books))
+    assert percent_match(t.state()) == books
+}
+
+priv fn pixel(i: image.Image, x: u64, y: u64) -> (u8, u8, u8) {
+    let at = (y * i.w.to_u64() + x) * 4
+    (i.pixels[at], i.pixels[at + 1], i.pixels[at + 2])
+}
+
+test "the picture is a PNG with the keys in place" {
+    let t = web.TestApp.new(app(), model())?
+    let png = t.state().picture()?
+    let i = image.png_decode(png, image.Caps {}, .Libpng)?
+    assert i.w == 1600 && i.h == 900
+    assert pixel(i, 2, 2) == (0x23u8, 0x47u8, 0xc5u8)
+    // The lower left of the first key. "q" is not in the example, and "w" is.
+    assert pixel(i, 120, 390) == (0x1eu8, 0x3du8, 0xacu8)
+    assert pixel(i, 250, 390) == (0x15u8, 0x2au8, 0x80u8)
+}
+
+test "shapes cover the pixels they should" {
+    let c = Canvas.new(20, 20, Color { r: 0u8, g: 0u8, b: 0u8 })
+    let white = Color { r: 255u8, g: 255u8, b: 255u8 }
+    c.fill(Shape { loops: [[(2.0, 2.0), (10.5, 2.0), (10.5, 8.0), (2.0, 8.0)]] }, white)
+    let at: fn(u64, u64) -> u64 = { x, y => (y * 20 + x) * 4 }
+    assert c.pixels[at(1, 4)] == 0
+    assert c.pixels[at(2, 4)] == 255
+    assert c.pixels[at(9, 4)] == 255
+    // Half a pixel is half as bright.
+    assert c.pixels[at(10, 4)] == 128
+    assert c.pixels[at(11, 4)] == 0
+    assert c.pixels[at(5, 8)] == 0
+    assert width_of("aa", 500.0) == 2.0 * width_of("a", 500.0)
+    assert width_of("~", 500.0) == 0.0
 }
