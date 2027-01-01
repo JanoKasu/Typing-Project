@@ -1,12 +1,59 @@
 namespace train
 
-test "the licence text is left out" {
-    let book = parse_book("Title: Example Book\r\nLicence\n*** START OF THE PROJECT GUTENBERG EBOOK EXAMPLE ***\nThe actual book.\n*** END OF THE PROJECT GUTENBERG EBOOK EXAMPLE ***\nLicence")?
-    assert book.title == "Example Book"
-    assert book.body == "The actual book."
+const PROSE: str = "This paragraph is long enough to be counted, because it is written the way a book is written, with words and spaces and very little else. It goes on for a while, since short lines are mostly headings and menus."
+
+priv fn shelf() -> Library {
+    Library.new([book("example.org/first", "First", "A. Writer", 2020, .By), book("example.org/second", "Second", "B. Writer", 2021, .Zero)])
 }
 
-test "a book without markers is refused" {
-    let refused = try { let _ = parse_book("Title: X\nWords")?; false } catch { Failed { .. } => true }
+priv fn record(url: str, text: str) -> str {
+    std.json.encode(Page { text: text.clone(), metadata: About { book_url: url.clone() } })
+}
+
+test "only prose is counted" {
+    assert is_prose(PROSE)
+    assert !is_prose("A heading")
+    assert !is_prose("x = (3 + 4) / 2 = 3.5; y = [1, 2, 3]; ".replace("x", "${PROSE[0..60]} 0123456789012345678901234567890123456789 0123456789012345678901234567890123456789 0123456789"))
+}
+
+test "a passage shared by two books counts once" {
+    let l = shelf()
+    l.add_record(record("https://example.org/first/chapter/one/", "Menu\n${PROSE}\n${PROSE}"))?
+    l.add_record(record("https://example.org/second/chapter/one/", "${PROSE}\nAnd ${PROSE}"))?
+    let once = keystroke.count_text(PROSE).total_chars()
+    assert l.counts[0].total_chars() == once
+    assert l.counts[1].total_chars() == once + 3
+}
+
+test "books that were not chosen are left out" {
+    let l = shelf()
+    l.add_record(record("https://example.org/first-aid/chapter/one/", PROSE))?
+    assert l.counts[0].total_chars() == 0
+    let refused = try { let _ = l.finish()?; false } catch { Failed { .. } => true }
     assert refused
+}
+
+test "records are read whole from a compressed file" {
+    let lines = ""
+    for i in 0..3000 {
+        let place = if i % 2 == 0 { "first" } else { "second" }
+        lines.push(record("https://example.org/${place}/chapter/", "${keystroke.key_name(i % 26)}${keystroke.key_name(i / 26 % 26)}${keystroke.key_name(i / 676)} ${PROSE}"))
+        if i < 2999 { lines.push("\n") }
+    }
+    let l = shelf()
+    l.add_file(std.compress.gzip.compress(std.bytes.of_str(lines)))?
+    let (total, books) = l.finish()?
+    assert total.total_chars() == 3000 * (keystroke.count_text(PROSE).total_chars() + 3)
+    assert books.len() == 2
+    assert books[0].url == "https://example.org/first/"
+    assert books[0].license == "CC BY 4.0"
+    assert books[1].year == 2021
+}
+
+test "the chosen books are modern and listed once" {
+    let places: Set<str> = Set.new()
+    for s in sources() {
+        assert s.year >= 2010
+        assert places.insert(s.place.clone())
+    }
 }

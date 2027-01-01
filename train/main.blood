@@ -1,81 +1,39 @@
-/// Trains `data/model.json` on Project Gutenberg books.
+/// Trains `data/model.json` on modern, openly licensed books.
 ///
-///     blood run train.main                 download (or reuse) the default books and train
-///     blood run train.main -- 11 84        choose books by Project Gutenberg ID
+///     blood run train.main                 download (or reuse) the books and train
 ///     blood run train.main -- --retrain    keep the saved counts and solve the layout again
 ///     blood run train.main -- --try a.txt  print the layout for your own text files, saving nothing
 namespace train
 
 const MODEL_PATH: str = "data/model.json"
-const CORPUS_DIR: str = "data/corpus/gutenberg"
-/// Project Gutenberg's own mirror. Its main site is for people only and blocks programs:
-/// https://www.gutenberg.org/policy/robot_access.html
-const MIRROR: str = "https://gutenberg.pglaf.org/cache/epub"
+const CORPUS_DIR: str = "data/corpus/pressbooks"
+/// The Pressbooks part of the Common Pile, a collection of openly licensed text. The
+/// address names one revision, so the books never change under us.
+const COLLECTION: str = "https://huggingface.co/datasets/common-pile/pressbooks/resolve/29fa162fc78277b160a7010f18086b5189ffb761"
 const SEARCH: keystroke.Search = keystroke.Search { steps: 400, restarts: 10, seed: 0 }
 
 /// Why training stopped.
 @derive(Eq, Show)
 pub struct Failed { pub reason: str }
 
-pub struct Text {
-    pub title: str
-    pub body: str
-}
-
-priv fn is_marker(line: str, word: str) -> bool {
-    let l = std.text.ascii_lower_str(line.trim())
-    l.starts_with("***") && l.ends_with("***") && l.contains("${word} of th") && l.contains("project gutenberg ebook")
-}
-
-/// The title and body of a Project Gutenberg download, without its licence text.
-pub fn parse_book(download: str) -> Text fails { Failed } {
-    let title = "Unknown title"
-    let body: Vec<str> = []
-    let started = false
-    let ended = false
-    for line in download.lines() {
-        if !started {
-            if title == "Unknown title" && std.text.ascii_lower_str(line).starts_with("title:") {
-                title = line[6..line.len()].trim()
-            }
-            started = is_marker(line, "start")
-        } else if is_marker(line, "end") {
-            ended = true
-            break
-        } else {
-            body.push(line.clone())
-        }
-    }
-    if !started { fail Failed { reason: "the start marker is missing" } }
-    if !ended { fail Failed { reason: "the end marker is missing" } }
-    let text = std.text.join(body, "\n").trim()
-    if text.is_empty() { fail Failed { reason: "the book has no text" } }
-    Text { title: move title, body: move text }
-}
-
-/// Counts one book, downloading it on first use. `curl` does the transfer, with a pause
-/// after each book to go easy on the mirror.
-priv fn read_book(id: u64, mut counts: keystroke.Counts) -> keystroke.Book
-    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock }
-    fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, Failed }
+/// One file of the collection, downloading it on first use. `curl` does the transfer.
+priv fn read_part(name: str) -> Vec<u8>
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.sys.Nonzero }
 {
-    let path = "${CORPUS_DIR}/pg${id}.raw.txt"
+    let path = "${CORPUS_DIR}/${name}"
     if !std.sys.Fs.exists(path)? {
         std.sys.Fs.make_dir_all(CORPUS_DIR)?
-        std.sys.Stdio.write_out("Downloading book ${id}\n")?
+        std.sys.Stdio.write_out("Downloading ${name}\n")?
         let cmd = std.sys.command("curl")
-        cmd.args = ["-fsSL", "--remove-on-error", "--retry", "2", "--max-time", "120", "-o", path.clone(), "${MIRROR}/${id}/pg${id}.txt"]
+        cmd.args = ["-fsSL", "--remove-on-error", "--retry", "2", "--max-time", "600", "-o", path.clone(), "${COLLECTION}/${name}"]
         let _ = std.sys.Process.run(cmd)?
-        std.time.sleep(std.time.seconds(2))
     }
-    let text = parse_book(std.sys.Fs.read_text(path)?)?
-    let book = keystroke.count_text(text.body)
-    counts.merge(book)
-    keystroke.Book { id, title: text.title.clone(), url: "https://www.gutenberg.org/ebooks/${id}", characters: book.total_chars() }
+    std.sys.Fs.read(path)?
 }
 
-priv fn run() needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock }
-    fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std.Overflow, std.json.Bad, keystroke.BadModel, Failed }
+priv fn run() needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env }
+    fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std.compress.gzip.Error, std.json.Bad, keystroke.BadModel, Failed }
 {
     let args = std.os.args()
     let counts = keystroke.Counts.new()
@@ -87,11 +45,14 @@ priv fn run() needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, s
         let saved = std.json.decode<keystroke.Model>(std.sys.Fs.read_text(MODEL_PATH)?)?
         counts = saved.counts()?
         books = saved.corpus.books.clone()
+    } else if args.is_empty() {
+        let library = Library.new(sources())
+        for name in ["00000_pressbooks.json.gz", "00001_pressbooks.json.gz"] { library.add_file(read_part(name)?)? }
+        let (total, read) = library.finish()?
+        counts = move total
+        books = move read
     } else {
-        let ids: Vec<u64> = []
-        for a in args { ids.push(std.num.parse_u64(a)?) }
-        if ids.is_empty() { ids = [11, 84, 1342, 1661, 2701] }
-        for id in ids { books.push(read_book(id, mut counts)?) }
+        fail Failed { reason: "expected no arguments, --retrain, or --try with text files" }
     }
 
     let model = keystroke.train(counts, move books, SEARCH)
@@ -113,9 +74,10 @@ pub fn main() -> u8 {
             Failed { reason } => { std.sys.Stdio.eprintln("Training failed: ${reason}"); 1 }
             keystroke.BadModel { reason } => { std.sys.Stdio.eprintln("The saved model is damaged: ${reason}"); 1 }
             std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("Could not use ${path}: ${kind}"); 1 }
-            std.sys.Nonzero { .. } => { std.sys.Stdio.eprintln("The download failed. Check the book ID and your connection."); 1 }
-            std.Malformed { .. } | std.Overflow { .. } => { std.sys.Stdio.eprintln("Expected book IDs such as 11 84, --retrain, or --try with text files"); 1 }
-            std.json.Bad { .. } => { std.sys.Stdio.eprintln("The saved model is not valid JSON"); 1 }
+            std.sys.Nonzero { .. } => { std.sys.Stdio.eprintln("The download failed. Check your connection."); 1 }
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("Expected UTF-8 text"); 1 }
+            std.json.Bad { .. } => { std.sys.Stdio.eprintln("The saved model or the collection is not valid JSON"); 1 }
+            std.compress.gzip.Error.BadMagic | std.compress.gzip.Error.Corrupt | std.compress.gzip.Error.Truncated | std.compress.gzip.Error.ChecksumMismatch | std.compress.gzip.Error.OutputTooLarge => { std.sys.Stdio.eprintln("The download is damaged. Delete ${CORPUS_DIR} and try again."); 1 }
         }
     }
 }

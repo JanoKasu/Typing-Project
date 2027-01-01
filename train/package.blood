@@ -3,7 +3,7 @@ Package {
     name: "train"
     src: "."
     entry: "train.main"
-    caps: [.Fs, .Stdio, .Env, .Process, .Clock]
+    caps: [.Fs, .Stdio, .Env, .Process]
     test_caps: []
     deps: [Dep { name: "keystroke" }]
 }

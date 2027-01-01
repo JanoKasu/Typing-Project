@@ -1,0 +1,111 @@
+/// Reads the chosen books out of the collection: one JSON record per page of a book,
+/// one record per line, compressed with gzip.
+namespace train
+
+/// Paragraphs shorter than this are mostly headings, menus and captions.
+const MIN_PARAGRAPH: u64 = 200
+/// The share of letters, spaces, commas and periods that makes a paragraph prose, in
+/// percent. Formulas, tables and lists of references fall below it.
+const MIN_PROSE: u64 = 93
+const CHUNK: u64 = 65536
+/// Well above either file of the collection, and a stop for a damaged one.
+const MAX_UNPACKED: u64 = 4294967296
+
+@derive(std.Json)
+priv struct About { priv book_url: str }
+
+@derive(std.Json)
+priv struct Page {
+    priv text: str
+    priv metadata: About
+}
+
+pub fn is_prose(paragraph: str) -> bool {
+    if paragraph.len() < MIN_PARAGRAPH { return false }
+    let plain: u64 = 0
+    for i in 0..paragraph.len() {
+        let c = paragraph.byte(i)
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == ' ' || c == ',' || c == '.' { plain += 1 }
+    }
+    plain * 100 >= paragraph.len() * MIN_PROSE
+}
+
+/// Counts each book's prose. Textbooks often share passages, so each paragraph counts once.
+pub struct Library {
+    pub sources: Vec<Source>
+    pub counts: Vec<keystroke.Counts>
+    priv seen: Set<str>
+}
+
+pub fn Library.new(move sources: Vec<Source>) -> Library {
+    let counts: Vec<keystroke.Counts> = []
+    for _ in 0..sources.len() { counts.push(keystroke.Counts.new()) }
+    Library { sources: move sources, counts: move counts, seen: Set.new() }
+}
+
+priv fn Library.position(l: Library, url: str) -> Option<u64> {
+    for i in 0..l.sources.len() {
+        if url.starts_with("https://${l.sources[i].place}/") { return .Some(i) }
+    }
+    .None
+}
+
+/// Adds one record if it belongs to a chosen book.
+pub fn Library.add_record(mut l: Library, record: str) fails { std.json.Bad } {
+    let page = std.json.decode<Page>(record)?
+    let .Some(at) = l.position(page.metadata.book_url) else { return }
+    for line in page.text.lines() {
+        if is_prose(line) && l.seen.insert(line.clone()) { l.counts[at].add_text(line) }
+    }
+}
+
+/// Adds every record of one compressed file.
+pub fn Library.add_file(mut l: Library, packed: [u8])
+    fails { std.compress.gzip.Error, std.json.Bad, std.Malformed }
+{
+    let decoder = std.compress.gzip.Decoder.with_options(std.compress.gzip.Options { max_out: MAX_UNPACKED })
+    let open: Vec<u8> = []
+    let at: u64 = 0
+    loop {
+        // The last, unfinished record waits in `open` for the next chunk.
+        let end = std.num.min(at + CHUNK, packed.len())
+        let before = open.len()
+        let (used, made) = decoder.push_bounded(packed[at..end], CHUNK * 16, mut open)?
+        at += used
+        let from: u64 = 0
+        let search = before
+        while true {
+            let stop = std.bytes.find_byte(open, search, open.len(), '\n')
+            if stop == open.len() { break }
+            if stop > from { l.add_record(std.text.from_utf8_slice(open[from..stop])?)? }
+            from = stop + 1
+            search = from
+        }
+        if from > 0 { open = open[from..open.len()].to_vec() }
+        if at == packed.len() && made == 0 { break }
+    }
+    let _ = decoder.finish(mut open)?
+    if !open.is_empty() { l.add_record(std.text.from_utf8_slice(open)?)? }
+}
+
+/// The books and their counts together. A book without text means the collection or its
+/// address has changed.
+pub fn Library.finish(l: Library) -> (keystroke.Counts, Vec<keystroke.Book>) fails { Failed } {
+    let total = keystroke.Counts.new()
+    let books: Vec<keystroke.Book> = []
+    for i in 0..l.sources.len() {
+        let s = l.sources[i]
+        let characters = l.counts[i].total_chars()
+        if characters == 0 { fail Failed { reason: "no text was found for ${s.title}" } }
+        total.merge(l.counts[i])
+        books.push(keystroke.Book {
+            title: s.title.clone(),
+            authors: s.authors.clone(),
+            year: s.year,
+            license: s.license.name(),
+            url: "https://${s.place}/",
+            characters,
+        })
+    }
+    (move total, move books)
+}

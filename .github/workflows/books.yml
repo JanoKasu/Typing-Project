@@ -1,6 +1,6 @@
 name: Train on the books
 
-# Downloads from Project Gutenberg's mirror, so it runs only when training changes.
+# Downloads 420 MB of books, so it runs only when training changes.
 on:
   workflow_dispatch:
   push:
@@ -30,11 +30,11 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: data/corpus
-          key: books-11-84-1342-1661-2701
+          key: pressbooks-29fa162
       - run: blood run --release train.main
       - name: Show the model
         run: |
-          ls -l data/corpus/gutenberg
+          ls -l data/corpus/pressbooks
           git diff --stat
           gzip -9c data/model.json | base64 -w 0
       - uses: actions/upload-artifact@v7
