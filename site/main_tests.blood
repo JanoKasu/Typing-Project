@@ -1,6 +1,14 @@
 namespace site
 
-test "book titles lose their subtitles" {
-    assert short_title("Moby Dick; Or, The Whale") == "Moby Dick"
-    assert short_title("Pride and Prejudice") == "Pride and Prejudice"
+priv fn book(year: u64) -> keystroke.Book {
+    keystroke.Book { title: "T", authors: "A", year, license: "CC BY 4.0", url: "https://example.org/", characters: 1 }
+}
+
+test "the years span the oldest and newest books" {
+    assert years([book(2019), book(2014), book(2025)]) == (2014, 2025)
+}
+
+test "licenses link to their terms" {
+    assert license_url("CC BY-SA 4.0") == .Some("https://creativecommons.org/licenses/by-sa/4.0/")
+    assert license_url("Public domain") is .None
 }

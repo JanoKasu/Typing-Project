@@ -45,7 +45,7 @@ pub fn sources() -> Vec<Source> {
         book("louis.pressbooks.pub/generalbiology2leclab", "Biology Part II", "Jung Choi, Mary Ann Clark and Matthew Douglas", 2022, .By),
         book("ecampusontario.pressbooks.pub/preconfedcdnhist", "Canadian History: Pre-Confederation", "John Douglas Belshaw", 2015, .By),
         book("louis.pressbooks.pub/westernciv2", "Western Civilization II", "Ann Kordas and others", 2024, .By),
-        book("uen.pressbooks.pub/2023range", "RANGE: Undergraduate Research Journal (2023)", "University of Utah Office of Undergraduate Research", 2023, .By),
+        book("uen.pressbooks.pub/2023range", "RANGE: Undergraduate Research Journal (2023)", "Office of Undergraduate Research", 2023, .By),
         book("wtcs.pressbooks.pub/healthalts", "Health Alterations", "Open Resources for Nursing (Open RN)", 2024, .By),
         book("ecampusontario.pressbooks.pub/mohawkcollegenursingpharmacology", "Fundamentals of Nursing Pharmacology: Mohawk College Edition", "Chippewa Valley Technical College and others", 2023, .By),
         book("louis.pressbooks.pub/exploringarts", "Exploring the Arts", "Darius Spieth, Doris Hall, Kimberly Berkeley and Laura Kamath", 2022, .By),

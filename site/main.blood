@@ -26,10 +26,25 @@ priv fn props(m: keystroke.Model) -> app.Props fails { keystroke.BadModel } {
     }
 }
 
-/// "Moby Dick; Or, The Whale" as "Moby Dick".
-pub fn short_title(title: str) -> str {
-    let end = title.find(";") ?? title.len()
-    title[0..end].clone()
+/// Where a license is explained. Public domain work has none to link to.
+pub fn license_url(name: str) -> Option<str> {
+    match name {
+        "CC BY 4.0" => .Some("https://creativecommons.org/licenses/by/4.0/"),
+        "CC BY-SA 4.0" => .Some("https://creativecommons.org/licenses/by-sa/4.0/"),
+        "CC0 1.0" => .Some("https://creativecommons.org/publicdomain/zero/1.0/"),
+        _ => .None,
+    }
+}
+
+/// The first and last years the books came out.
+pub fn years(books: Vec<keystroke.Book>) -> (u64, u64) {
+    let first = std.u64.MAX
+    let last: u64 = 0
+    for b in books {
+        first = std.num.min(first, b.year)
+        last = std.num.max(last, b.year)
+    }
+    (first, last)
 }
 
 priv fn draw_header(home: str, mut v: web.View<()>) {
@@ -51,19 +66,37 @@ priv fn draw_step(title: str, mut v: web.View<()>, body: (mut web.View<()>) -> (
     }
 }
 
+/// Every book with its authors and license, as the licenses ask.
+priv fn draw_credits(books: Vec<keystroke.Book>, mut v: web.View<()>) {
+    v.el("details", class: "credits") { v =>
+        v.el("summary") { v => v.text("See all ${books.len()} books and their licenses") }
+        v.p { v => v.text("Only counts of characters and pairs are kept, not the books' text. The authors do not endorse Keystroke.") }
+        v.ul { v =>
+            for b in books {
+                v.li { v =>
+                    v.link(b.url) { v => v.text(b.title) }
+                    v.text(" by ${b.authors}, ${b.year}. ")
+                    if license_url(b.license) is .Some(url) {
+                        v.link(url, class: "license") { v => v.text(b.license) }
+                    } else {
+                        v.text(b.license)
+                    }
+                }
+            }
+        }
+    }
+}
+
 priv fn draw_story(m: keystroke.Model, mut v: web.View<()>) {
     let books = m.corpus.books
+    let (first, last) = years(books)
     let saved = (m.metrics.improvement * 100.0 + 0.5).to_u64()
     v.section(id: "made", class: "made") { v =>
         v.div(class: "wrap") { v =>
             v.h2 { v => v.text("How it was made") }
             v.ol(class: "steps") { v =>
                 draw_step("It read ${books.len()} books", mut v) { v =>
-                    for i in 0..books.len() {
-                        if i > 0 { v.text(if i + 1 == books.len() { " and " } else { ", " }) }
-                        v.link(books[i].url) { v => v.text(short_title(books[i].title)) }
-                    }
-                    v.text(", all from Project Gutenberg.")
+                    v.text("They are open textbooks and other long works from ${first} to ${last}, on subjects from astronomy to nursing, shared on Pressbooks. Passages that repeat are counted once.")
                 }
                 draw_step("It counted every pair", mut v) { v =>
                     v.text("${app.grouped(m.metrics.characters)} characters make ${app.grouped(m.metrics.unique_digrams)} different pairs. That table is the whole model your text is compared with.")
@@ -81,6 +114,7 @@ priv fn draw_story(m: keystroke.Model, mut v: web.View<()>) {
                 v.h3 { v => v.text("What is counted") }
                 v.p { v => v.text("Only the letters a to z and , . / ; are counted, and capitals count as small letters. Anything else is skipped, so a pair can cross a space but not a new line. A pair counts the same in either order. The match is the cosine similarity of the two sets of pairs. The keyboard shows the 28 most frequent pairs until you select a key. The arrangements are for exploring, not advice to switch.") }
             }
+            draw_credits(books, mut v)
         }
     }
 }

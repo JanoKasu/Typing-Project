@@ -31,7 +31,10 @@ priv fn check(mut p: Page)
     p.expect_text(PRESSED, "For your text")?
     p.expect("keys settled", SETTLED, "true")?
     p.expect_count(".made .steps li", 4)?
-    p.expect("links to the books", "document.querySelectorAll('.made a[href*=\"gutenberg.org\"]').length", "5")?
+    p.expect_count(".credits li", 60)?
+    p.expect("credits closed", "document.querySelector('.credits').open", "false")?
+    p.click(".credits summary")?
+    p.expect("credits open", "document.querySelector('.credits').open && document.querySelector('.credits li a').offsetHeight > 0", "true")?
     p.expect("font", "document.fonts.check('17px \"Familjen Grotesk\"') && document.fonts.size > 0", "true")?
     p.expect("share image", "fetch('share.png').then(r => window.shared = r.ok) && window.shared", "true")?
 
@@ -39,7 +42,7 @@ priv fn check(mut p: Page)
     p.click(".switch button:nth-of-type(1)")?
     p.expect("QWERTY order", ORDER, "qwertyuiopasdfghjkl;zxcvbnm,./")?
     p.click(".switch button:nth-of-type(3)")?
-    p.expect("book order", ORDER, "kcflm,ydgjrshtnieaouzxbwv;p.q/")?
+    p.expect("book order", ORDER, "kgpuymlcfvhaieortsnd/j,.;xwbqz")?
     p.expect("different places", "new Set([...document.querySelectorAll('.cap')].map(e => e.style.cssText)).size", "30")?
 
     // Selecting a key follows its threads, and selecting it again lets go.

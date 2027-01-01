@@ -85,7 +85,12 @@ textarea::placeholder { color: #5c6688; }
 .made { background: var(--thread); padding: 56px 0; }
 .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 32px clamp(24px, 3vw, 44px); margin: 28px 0 40px; }
 .steps h3 { margin-bottom: 8px; font-size: 24px; }
-.notes p { max-width: 76ch; margin-top: 6px; }
+.notes p, .credits p { max-width: 76ch; margin-top: 6px; }
+.credits { margin-top: 28px; }
+.credits summary { width: fit-content; padding: 10px 0; font-size: 21px; font-weight: 700; cursor: pointer; }
+.credits ul { columns: 2; column-gap: clamp(28px, 5vw, 72px); margin: 18px 0 0; padding: 0; list-style: none; }
+.credits li { break-inside: avoid; margin-bottom: 12px; font-size: 16px; line-height: 1.4; }
+.license { white-space: nowrap; }
 footer { padding: 26px 0; }
 footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; }
 
@@ -101,6 +106,7 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
   .about { min-height: 4.5em; }
   .sides, .steps { grid-template-columns: minmax(0, 1fr); }
   .apart, .made { padding: 44px 0; }
+  .credits ul { columns: 1; }
   .score { align-items: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) {
