@@ -1,9 +1,24 @@
 # Keystroke
 
-A live typing experiment that shows which character pairs you reach for, next to
-a model trained on public-domain books. It is a way to explore typing patterns,
-not a pitch for a new keyboard layout. Your text is analyzed in your browser and
-is never uploaded or saved.
+**[Try it in your browser](https://janokasu.github.io/Typing-Project/)**
+
+[![Keystroke: a blue keyboard with yellow threads joining the letters of a sentence](docs/keystroke.png)](https://janokasu.github.io/Typing-Project/)
+
+Type anything and watch it become threads on a keyboard. Each thread joins two
+characters you typed one after the other. Then see the keys rearrange to suit your
+text, and find out which pairs set it apart from five classic books.
+
+It is a way to explore typing patterns, not a pitch for a new keyboard layout. Your
+text is analyzed in your browser and is never uploaded or saved.
+
+## What is interesting inside
+
+- **An optimizer that runs as you type.** It places all 30 keys at once with gradient
+  descent, then polishes the result with swaps ([`core/optimize.blood`](core/optimize.blood)).
+- **A model from real books.** Training downloads five classics from Project Gutenberg
+  and counts 2,466,978 characters ([`train/`](train/main.blood)).
+- **One language throughout.** The training, the page, its server and its tests,
+  including the one that drives a real browser, are all written in Blood.
 
 Keystroke is written in [Blood](https://github.com/anomalyco/blood). The page is
 a static file plus a WebAssembly module, using the
@@ -83,7 +98,9 @@ They are downloaded with `curl`, with a pause between books, and cached in
 Letters are lowercased, and only ASCII letters and `,./;` are counted. Other
 characters are skipped, so pairs can cross spaces but not new lines. A pair and
 its reverse share one count and are named in their more common order. The match
-score is the cosine similarity between your pair counts and the model's.
+score is the cosine similarity between your pair counts and the model's. The lists of
+pairs you use more and less compare each pair's share of your text with its share of
+the books.
 
 The optimizer gives every key a slot on a 3 by 10 grid. It lowers a cost made of
 finger travel between common pairs and the effort of reaching each slot, using

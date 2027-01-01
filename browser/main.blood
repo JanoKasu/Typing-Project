@@ -9,7 +9,13 @@ namespace browser
 
 const BASE: str = "/Typing-Project"
 const PORT: u64 = 8017
-const YOU: str = "#card-you"
+const CLEAR: str = ".samples .clear"
+const PRESSED: str = ".switch [aria-pressed='true']"
+const SCORE: str = "document.querySelector('#match-score').textContent"
+/// Reads the keys off the screen, row by row.
+const ORDER: str = "[...document.querySelectorAll('.cap')].map(e => [e.offsetTop, e.offsetLeft, e.ariaLabel]).sort((a, b) => Math.abs(a[0] - b[0]) > 3 ? a[0] - b[0] : a[1] - b[1]).map(e => e[2]).join('')"
+/// Whether the keys stand in three rows, which they do only when still.
+const SETTLED: str = "new Set([...document.querySelectorAll('.cap')].map(e => e.offsetTop)).size == 3"
 const TEXT_VALUE: str = "document.querySelector('textarea').value"
 const FOCUS_TAG: str = "document.activeElement.tagName"
 
@@ -17,52 +23,62 @@ priv fn check(mut p: Page)
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls }
     fails { http.WsConnError, std.json.Bad, Failed }
 {
-    // The trained model is part of the page.
-    p.expect_count("#card-model .layout-key", 30)?
-    p.expect_count("#card-model .pairs-list li", 8)?
-    p.expect_count("#card-model circle", 30)?
-    p.expect_count("#card-model line", 60)?
-    p.expect_text("#match-score", "")?
+    // The page opens with an example, and the keys move to suit it once.
+    p.expect_count(".cap", 30)?
+    p.expect_count(".board path", 28)?
+    p.expect_count("#more li", 5)?
+    p.expect_count("#fewer li", 5)?
+    p.expect_text(PRESSED, "For your text")?
+    p.expect("keys settled", SETTLED, "true")?
+    p.expect_count(".made .steps li", 4)?
+    p.expect("links to the books", "document.querySelectorAll('.made a[href*=\"gutenberg.org\"]').length", "5")?
+    p.expect("font", "document.fonts.check('17px \"Familjen Grotesk\"') && document.fonts.size > 0", "true")?
+    p.expect("share image", "fetch('share.png').then(r => window.shared = r.ok) && window.shared", "true")?
+
+    // Switching arrangements moves every key to a place of its own.
+    p.click(".switch button:nth-of-type(1)")?
+    p.expect("QWERTY order", ORDER, "qwertyuiopasdfghjkl;zxcvbnm,./")?
+    p.click(".switch button:nth-of-type(3)")?
+    p.expect("book order", ORDER, "kcflm,ydgjrshtnieaouzxbwv;p.q/")?
+    p.expect("different places", "new Set([...document.querySelectorAll('.cap')].map(e => e.style.cssText)).size", "30")?
+
+    // Selecting a key follows its threads, and selecting it again lets go.
+    p.click(".cap[aria-label='w']")?
+    p.expect("selected key", "document.querySelector('.about').textContent.startsWith('“w” appears')", "true")?
+    p.click(".cap[aria-label='w']")?
+    p.expect_count(".board path", 28)?
 
     // Pasted text is counted, and lines break pairs.
-    p.click("textarea")?
-    p.insert("Ab ba!\nA c")?
-    p.expect_text("${YOU} dd", "6|3|ab")?
-    p.expect_count("${YOU} .pairs-list li", 3)?
-    p.expect_count("${YOU} circle", 3)?
-    p.expect_count("${YOU} line", 2)?
-    p.expect_count("${YOU} .layout-key", 30)?
-    p.expect("different keys", "new Set([...document.querySelectorAll('${YOU} .layout-key')].map(e => e.textContent)).size", "30")?
-
-    // The buttons work and return to the text box.
-    p.click(".input-actions button:last-child")?
+    p.click(CLEAR)?
     p.expect("cleared text", TEXT_VALUE, "")?
     p.expect("focus after clearing", FOCUS_TAG, "TEXTAREA")?
-    p.expect_text("#match-score", "")?
-    p.expect_count("${YOU} .layout-key", 0)?
-    p.click(".input-actions button:nth-of-type(1)")?
-    p.expect_text("${YOU} dd", "95|68|in")?
-    p.click(".input-actions button:nth-of-type(2)")?
+    p.expect_count("#match-score", 0)?
+    p.expect_count(".board path", 0)?
+    p.insert("Ab ba!\nA c")?
+    p.expect_count(".board path", 2)?
+    p.expect_count(".cap.used", 3)?
+    p.expect("counts", "document.querySelector('.score p').textContent.includes('6 characters and 3 different pairs, most often “ab”')", "true")?
+
+    // The examples work and return to the text box.
+    p.click(".samples button:nth-of-type(2)")?
     p.expect("code sample", "${TEXT_VALUE}.split('\\n').length", "4")?
     p.expect("focus after the sample", FOCUS_TAG, "TEXTAREA")?
-    p.click(".input-actions button:last-child")?
+    p.click(CLEAR)?
     p.expect("cleared text", TEXT_VALUE, "")?
 
     // A pair and its reverse score the same.
     p.type_keys("he")?
-    p.expect_text("${YOU} dd", "2|1|he")?
-    let forward = p.read("document.querySelector('#match-score').textContent")?
+    p.expect_count("#match-score", 1)?
+    let forward = p.read(SCORE)?
     if forward == "0%" { fail Failed { reason: "'he' does not match the model" } }
-    p.click(".input-actions button:last-child")?
-    p.expect("cleared text", TEXT_VALUE, "")?
+    p.click(CLEAR)?
+    p.expect_count("#match-score", 0)?
     p.type_keys("eh")?
-    p.expect_text("${YOU} dd", "2|1|eh")?
     p.expect_text("#match-score", forward)?
 
     // Fast typing keeps every letter, and nothing is stored.
     p.type_keys(" the quick brown fox")?
     p.expect("typed text", TEXT_VALUE, "eh the quick brown fox")?
-    p.expect_count("${YOU} .layout-key", 30)?
     p.expect("stored items", "localStorage.length + sessionStorage.length", "0")?
 
     if !p.problems.is_empty() { fail Failed { reason: std.text.join(p.problems, "\n") } }

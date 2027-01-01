@@ -121,6 +121,44 @@ pub fn Counts.ranked(c: Counts) -> Vec<Pair> {
     out
 }
 
+/// How much of each text a pair makes up, from 0 to 1, named in the order it occurs most often.
+@derive(Copy, Eq, Show)
+pub struct Difference {
+    pub a: u64
+    pub b: u64
+    pub mine: f64
+    pub theirs: f64
+}
+
+/// Every pair in either text, from the most overused in `mine` to the most underused.
+/// Ties are alphabetical. Both texts need at least one pair.
+pub fn differences(mine: Counts, theirs: Counts) -> Vec<Difference> {
+    let my_total = mine.total_pairs().to_f64()
+    let their_total = theirs.total_pairs().to_f64()
+    let out: Vec<Difference> = []
+    for a in 0..KEY_COUNT {
+        for b in a..KEY_COUNT {
+            let x = mine.pair(a, b)
+            let y = theirs.pair(a, b)
+            if x + y > 0 {
+                // Name the pair as the visitor typed it, or as the books do if they never did.
+                let source = if x > 0 { mine } else { theirs }
+                let reversed = source.pairs[b * KEY_COUNT + a] > source.pairs[a * KEY_COUNT + b]
+                let (first, second) = if reversed { (b, a) } else { (a, b) }
+                out.push(Difference { a: first, b: second, mine: x.to_f64() / my_total, theirs: y.to_f64() / their_total })
+            }
+        }
+    }
+    out.sort_by({ x, y =>
+        let dx = x.mine - x.theirs
+        let dy = y.mine - y.theirs
+        if dx > dy { return .Less }
+        if dx < dy { return .Greater }
+        (x.a * KEY_COUNT + x.b).cmp(y.a * KEY_COUNT + y.b)
+    })
+    out
+}
+
 /// Cosine similarity of two pair tables, from 0 to 1.
 pub fn similarity(x: Counts, y: Counts) -> f64 {
     let dot: f64 = 0.0
