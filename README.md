@@ -6,7 +6,7 @@
 
 Type anything and watch it become threads on a keyboard. Each thread joins two
 characters you typed one after the other. Then see the keys rearrange to suit your
-text, and find out which pairs set it apart from five classic books.
+text, and find out which pairs set it apart from 60 modern books.
 
 It is a way to explore typing patterns, not a pitch for a new keyboard layout. Your
 text is analyzed in your browser and is never uploaded or saved.
@@ -15,8 +15,8 @@ text is analyzed in your browser and is never uploaded or saved.
 
 - **An optimizer that runs as you type.** It places all 30 keys at once with gradient
   descent, then polishes the result with swaps ([`core/optimize.blood`](core/optimize.blood)).
-- **A model from real books.** Training downloads five classics from Project Gutenberg
-  and counts 2,466,978 characters ([`train/`](train/main.blood)).
+- **A model from real books.** Training reads 60 openly licensed books from 2014 to 2025
+  and counts 55,263,505 characters ([`train/`](train/main.blood)).
 - **One language throughout.** The training, the page, its server and its tests,
   including the one that drives a real browser, are all written in Blood.
 
@@ -82,16 +82,21 @@ Pages, but only if they pass. In the repository's **Settings > Pages**, the sour
 ## Train the model
 
 ```text
-blood run --release train.main                    train on the five default books
-blood run --release train.main -- 11 84           choose books by Project Gutenberg ID
+blood run --release train.main                    train on the 60 books
 blood run --release train.main -- --retrain       solve again from the saved counts
 blood run --release train.main -- --try mine.txt  see a layout for your own text, saving nothing
 ```
 
-Books come from Project Gutenberg's mirror, `gutenberg.pglaf.org`, because its main
-site [does not allow programs](https://www.gutenberg.org/policy/robot_access.html).
-They are downloaded with `curl`, with a pause between books, and cached in
-`data/corpus/`. GitHub Actions repeats the training when `train/` changes.
+The books are open textbooks and other long works published on
+[Pressbooks](https://pressbooks.com). They were chosen by hand to be long, modern and
+openly licensed; [`train/books.blood`](train/books.blood) lists each one with its authors,
+year and license, and the site credits them all. To change the selection, edit that list.
+
+Their text comes from the [Common Pile](https://huggingface.co/datasets/common-pile/pressbooks),
+a collection of openly licensed writing, at one fixed revision. The first run downloads
+420 MB with `curl` into `data/corpus/`. Only paragraphs of prose are counted, and a passage
+that appears in several books counts once. GitHub Actions repeats the training when
+`train/` changes.
 
 ## How it works
 

@@ -1,0 +1,94 @@
+/// The books the model is trained on.
+namespace train
+
+@derive(Copy, Eq, Show)
+pub enum License { By, BySa, Zero, PublicDomain }
+
+pub fn License.name(l: License) -> str {
+    match l {
+        .By => "CC BY 4.0",
+        .BySa => "CC BY-SA 4.0",
+        .Zero => "CC0 1.0",
+        .PublicDomain => "Public domain",
+    }
+}
+
+/// One book on Pressbooks. `place` is its address without `https://`.
+pub struct Source {
+    pub place: str
+    pub title: str
+    pub authors: str
+    pub year: u64
+    pub license: License
+}
+
+priv fn book(place: str, title: str, authors: str, year: u64, license: License) -> Source {
+    Source { place: place.clone(), title: title.clone(), authors: authors.clone(), year, license }
+}
+
+/// Long, modern and openly licensed, chosen by hand. Reprints and anthologies of older
+/// writing are left out. Years and licenses come from each book's own Pressbooks record.
+pub fn sources() -> Vec<Source> {
+    [
+        book("ecampusontario.pressbooks.pub/hhnp4", "Anatomy & Physiology", "Lindsay M. Biga and others", 2019, .BySa),
+        book("opentextbc.ca/introductiontosociology3rdedition", "Introduction to Sociology: 3rd Canadian Edition", "William Little", 2023, .By),
+        book("ecampusontario.pressbooks.pub/microbio", "Microbiology: Canadian Edition", "Wendy Keenleyside", 2019, .By),
+        book("open.maricopa.edu/asttemp", "Astronomy", "Andrew Fraknoi, David Morrison and Sidney C. Wolff", 2016, .By),
+        book("uq.pressbooks.pub/tourismknowledge", "Women's Voices in Tourism Research", "Antonia Correia and Sara Dolnicar", 2021, .By),
+        book("pressbooks.online.ucf.edu/algphysics", "College Physics", "Paul Peter Urone and Roger Hinrichs", 2016, .By),
+        book("ecampusontario.pressbooks.pub/histpostconfederation", "Canadian History: Post-Confederation", "John Douglas Belshaw", 2016, .By),
+        book("cwi.pressbooks.pub/arts101draft", "Art and Architecture from the Prehistoric World through the Medieval World", "Karen Brown", 2024, .By),
+        book("usq.pressbooks.pub/anatomy", "Fundamentals of Anatomy and Physiology", "Anna Chruścik, Kate Kauter, Louisa Windus and Eliza Whiteside", 2021, .BySa),
+        book("pressbooks.online.ucf.edu/americangovernment2e", "American Government: Second Edition", "OpenStax and Lumen Learning", 2019, .By),
+        book("opentextbooks.clemson.edu/sciencetechnologyandsociety", "Science Technology and Society: A Student Led Exploration", "Yang Wu and others", 2020, .Zero),
+        book("louis.pressbooks.pub/generalbiology1leclab", "Biology Part I", "Jung Choi, Mary Ann Clark and Matthew Douglas", 2022, .By),
+        book("louis.pressbooks.pub/generalbiology2leclab", "Biology Part II", "Jung Choi, Mary Ann Clark and Matthew Douglas", 2022, .By),
+        book("ecampusontario.pressbooks.pub/preconfedcdnhist", "Canadian History: Pre-Confederation", "John Douglas Belshaw", 2015, .By),
+        book("louis.pressbooks.pub/westernciv2", "Western Civilization II", "Ann Kordas and others", 2024, .By),
+        book("uen.pressbooks.pub/2023range", "RANGE: Undergraduate Research Journal (2023)", "Office of Undergraduate Research", 2023, .By),
+        book("wtcs.pressbooks.pub/healthalts", "Health Alterations", "Open Resources for Nursing (Open RN)", 2024, .By),
+        book("ecampusontario.pressbooks.pub/mohawkcollegenursingpharmacology", "Fundamentals of Nursing Pharmacology: Mohawk College Edition", "Chippewa Valley Technical College and others", 2023, .By),
+        book("louis.pressbooks.pub/exploringarts", "Exploring the Arts", "Darius Spieth, Doris Hall, Kimberly Berkeley and Laura Kamath", 2022, .By),
+        book("ecampusontario.pressbooks.pub/comm3p18", "Audience Studies: Participatory Culture of Fandom", "Derek Foster and the class", 2023, .PublicDomain),
+        book("pressbooks.nscc.ca/lumensociology2", "Introduction to Sociology", "Lumen Learning and OpenStax", 2021, .By),
+        book("opentextbooks.concordia.ca/creating-the-modern", "Creating the Modern", "Loren Lerner and Karine Antaki", 2024, .By),
+        book("pressbooks.online.ucf.edu/osuniversityphysics", "University Physics Volume 1", "OpenStax", 2016, .By),
+        book("ecampusontario.pressbooks.pub/understandingamerica", "Understanding America", "Ryan Hurl and others", 2018, .By),
+        book("louis.pressbooks.pub/worldciv", "World History: Cultures, States, and Societies to 1500", "Eugene Berger and others", 2022, .BySa),
+        book("milnepublishing.geneseo.edu/botany", "Inanimate Life", "George M. Briggs", 2021, .BySa),
+        book("pressbooks.nscc.ca/entrepreneurship", "NSCC Foundations of Entrepreneurship", "Michael Laverty, Chris Littel and NSCC", 2022, .By),
+        book("wtcs.pressbooks.pub/nursingfundamentals", "Nursing Fundamentals 2e", "Ernstmeyer and Christman, Open Resources for Nursing (Open RN)", 2024, .By),
+        book("caul-cbua.pressbooks.pub/intropsychneuro", "Introduction to Psychology & Neuroscience: 2nd Edition", "Leanne Stevens, Jennifer Stamp and Kevin LeBlanc", 2020, .By),
+        book("openoregon.pressbooks.pub/socialprovisioning3", "Principles of Economics: Scarcity and Social Provisioning (3rd Ed.)", "Erik Dean and others", 2024, .By),
+        book("pressbooks.library.torontomu.ca/cmn279", "Communication at Work", "Jordan Smith", 2019, .By),
+        book("pressbooks.online.ucf.edu/osushistory", "U.S. History", "P. Scott Corbett and others", 2014, .By),
+        book("louis.pressbooks.pub/introbusinessadmin", "Introduction to Business Administration", "Amit Shah and others", 2022, .By),
+        book("cod.pressbooks.pub/addictionscounseling", "Addictions Counseling Essentials", "Andrea Polites, Bruce Sewick, Jason Florin and Julie Trytek", 2024, .By),
+        book("ecampusontario.pressbooks.pub/businessethicsopenstax", "Business Ethics", "OpenStax", 2018, .By),
+        book("openbooks.library.baylor.edu/lifespanhumandevelopment", "Lifespan Human Development: A Topical Approach", "Meredith Palm", 2023, .BySa),
+        book("kpu.pressbooks.pub/introcrim", "Introduction to Criminology", "Shereen Hassan and Dan Lett", 2023, .By),
+        book("openoregon.pressbooks.pub/mhccmajorsbio", "Principles of Biology", "Lisa Bartee, Walter Shriner and Catherine Creech", 2017, .By),
+        book("ecampusontario.pressbooks.pub/robsonsoced", "Sociology of Education in Canada", "Karen L. Robson", 2019, .BySa),
+        book("pressbooks.lib.vt.edu/fishandconservation", "Fish, Fishing, and Conservation", "Donald J. Orth", 2023, .By),
+        book("milnepublishing.geneseo.edu/openpedagogyapproaches", "Open Pedagogy Approaches", "Alexis Clifton and Kimberly Davies Hoffman", 2020, .By),
+        book("boisestate.pressbooks.pub/oer-field-guide", "OER: A Field Guide for Academic Librarians", "Christy Allen and others", 2018, .By),
+        book("ecampusontario.pressbooks.pub/chemistry", "Chemistry", "OpenStax", 2016, .By),
+        book("wisc.pb.unizin.org/technicalpm", "Technical Project Management in Living and Geometric Order", "Jeffrey S. Russell, Wayne P. Pferdehirt and John S. Nelson", 2018, .By),
+        book("uen.pressbooks.pub/behavioraleconomics", "A Practicum in Behavioral Economics", "Arthur J. Caplan", 2022, .By),
+        book("opentextbooks.uregina.ca/affordablecontent", "The Evolution of Affordable Content Efforts in the Higher Education Environment", "Kristi Jensen and Shane Nackerud", 2018, .By),
+        book("opentextbooks.uregina.ca/ruralandnorthernsocialworkpractice2ed", "Rural and Northern Social Work Practice", "Bonnie Jeffery and Nuelle Novik", 2024, .By),
+        book("opentextbooks.uregina.ca/nursingskills2", "Nursing Skills", "Chippewa Valley Technical College", 2021, .By),
+        book("open.oregonstate.education/qualresearchmethods", "Introduction to Qualitative Research Methods", "Allison Hurst", 2023, .BySa),
+        book("open.oregonstate.education/sociologicaltheory", "Classical Sociological Theory and Foundations of American Sociology", "Allison L. Hurst", 2018, .BySa),
+        book("uta.pressbooks.pub/wheredoesartcomefrom", "Where Does Art Come From?", "Leah McCurdy", 2022, .By),
+        book("pressbooks.senecapolytechnic.ca/communicationessentialsforbusiness", "Communication Essentials for Business", "Robin L. Potter and Tricia Nicola Hylton", 2022, .By),
+        book("pressbooks.nscc.ca/operationsmanagement2", "Operations Management", "Saylor Academy and NSCC", 2021, .By),
+        book("openpress.sussex.ac.uk/ideasforactivelearning", "100 Ideas for Active Learning", "Active Learning Network", 2022, .By),
+        book("open.maricopa.edu/intropsych2me", "Introduction to Psychology 2e", "Julie Lazzara", 2025, .By),
+        book("press.rebus.community/introductiontocommunitypsychology", "Introduction to Community Psychology", "Leonard A. Jason, Olya Glantsman, Jack F. O'Brien and Kaitlyn N. Ramian", 2019, .By),
+        book("uen.pressbooks.pub/exploringamericanidentities", "Who Are We?", "Nolan Weil", 2024, .By),
+        book("open.oregonstate.education/physicsforteachers", "Exploring Physical Phenomena", "Emily van Zee and Elizabeth Gire", 2020, .BySa),
+        book("openoregon.pressbooks.pub/ccj230", "Introduction to the American Criminal Justice System", "Alison S. Burke and others", 2019, .BySa),
+        book("iopn.library.illinois.edu/pressbooks/demystifyingtechnology2", "A Person-Centered Guide to Demystifying Technology: 2nd Edition", "Martin Wolske", 2023, .BySa),
+    ]
+}

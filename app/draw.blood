@@ -59,7 +59,7 @@ priv fn draw_apart(s: State, mut v: web.View<Msg>) {
     let mine = s.counts()
     v.h2 { v => v.text("What sets your text apart") }
     let .Some(score) = percent_match(s) else {
-        v.p(class: "empty") { v => v.text("Type at least two letters, or try an example, to compare your text with ${s.model.books} classic books.") }
+        v.p(class: "empty") { v => v.text("Type at least two letters, or try an example, to compare your text with ${s.model.books} modern books.") }
         return
     }
     let ranked = mine.ranked()
@@ -73,7 +73,7 @@ priv fn draw_apart(s: State, mut v: web.View<Msg>) {
                     _ => "Quite different from the books.",
                 })
             }
-            v.text(" That is how closely your pairs match ${s.model.books} classic books. You typed ${grouped(mine.total_chars())} characters and ${grouped(ranked.len())} different pairs, most often “${pair_name(ranked[0].a, ranked[0].b)}”.")
+            v.text(" That is how closely your pairs match ${s.model.books} modern books. You typed ${grouped(mine.total_chars())} characters and ${grouped(ranked.len())} different pairs, most often “${pair_name(ranked[0].a, ranked[0].b)}”.")
         }
     }
     let differences = keystroke.differences(mine, s.model.counts())

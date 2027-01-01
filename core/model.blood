@@ -1,10 +1,12 @@
-/// The saved model: counts from public-domain books and the layout trained on them.
+/// The saved model: counts from openly licensed books and the layout trained on them.
 namespace keystroke
 
 @derive(std.Json, Eq, Show)
 pub struct Book {
-    pub id: u64
     pub title: str
+    pub authors: str
+    pub year: u64
+    pub license: str
     pub url: str
     pub characters: u64
 }
@@ -119,7 +121,7 @@ pub fn train(counts: Counts, move books: Vec<Book>, o: Search) -> Model {
     }
 
     Model {
-        schema_version: 1,
+        schema_version: 2,
         r#type: "keyboard-layout",
         keys: KEYS,
         layout: move layout,
@@ -136,7 +138,7 @@ pub fn train(counts: Counts, move books: Vec<Book>, o: Search) -> Model {
             restarts: o.restarts,
             seed: o.seed,
         },
-        corpus: Corpus { source: "Project Gutenberg", books: move books },
+        corpus: Corpus { source: "Pressbooks, from the Common Pile", books: move books },
         frequencies: Frequencies { monogram: move monogram, digram: move digram },
     }
 }
