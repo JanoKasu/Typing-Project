@@ -12,3 +12,8 @@ test "licenses link to their terms" {
     assert license_url("CC BY-SA 4.0") == .Some("https://creativecommons.org/licenses/by-sa/4.0/")
     assert license_url("Public domain") is .None
 }
+
+test "costs are shown without needless decimals" {
+    assert plain(3.0) == "3"
+    assert plain(0.1) == "0.1"
+}

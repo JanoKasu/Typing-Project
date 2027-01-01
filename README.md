@@ -110,3 +110,17 @@ the books.
 The optimizer gives every key a slot on a 3 by 10 grid. It lowers a cost made of
 finger travel between common pairs and the effort of reaching each slot, using
 gradient descent over a relaxed assignment and then pairwise swaps.
+
+The effort of a slot is higher off the home row (1 for the top row, 1.5 for the bottom)
+and for outer fingers (from 0.1 for an index finger to 1 for a little finger). Travel is
+0.1 when a pair alternates hands. Otherwise it is the distance in keys, plus 2 when one
+finger types both. Each is weighted by how often the key or pair occurs, and effort
+counts three times. These costs are set by hand, not measured from people typing, so
+they compare layouts and do not predict typing speed.
+
+## License
+
+Made by [Ian McCracken](https://github.com/JanoKasu). The code is under the
+[MIT License](LICENSE). The font, Familjen Grotesk, is under the
+[SIL Open Font License](site/fonts/LICENSE.txt). The books behind `data/model.json` keep
+their own licenses, listed in [`train/books.blood`](train/books.blood) and on the site.

@@ -31,6 +31,8 @@ priv fn check(mut p: Page)
     p.expect_text(PRESSED, "For your text")?
     p.expect("keys settled", SETTLED, "true")?
     p.expect_count(".made .steps li", 4)?
+    p.expect_count(".reach li", 30)?
+    p.expect_text("footer span", "Made by Ian McCracken")?
     p.expect_count(".credits li", 60)?
     p.expect("credits closed", "document.querySelector('.credits').open", "false")?
     p.click(".credits summary")?
