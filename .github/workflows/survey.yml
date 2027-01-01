@@ -1,0 +1,50 @@
+name: Survey modern books (temporary)
+
+on:
+  push:
+    paths: [".github/workflows/survey.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  survey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Read the catalog from the mirror
+        run: |
+          curl -fsSL --retry 2 -o rdf.tar.bz2 https://gutenberg.pglaf.org/cache/epub/feeds/rdf-files.tar.bz2
+          ls -l rdf.tar.bz2
+          cat > scan.pl <<'PL'
+          use strict; $/ = "</rdf:RDF>"; my %rights; my %fields;
+          binmode STDOUT;
+          while (my $r = <STDIN>) {
+            next unless $r =~ m{<pgterms:ebook rdf:about="ebooks/(\d+)"}; my $id = $1;
+            $fields{$1}++ while $r =~ m{<(pgterms:marc\d+)>}g;
+            my ($rights) = $r =~ m{<dcterms:rights>(.*?)</dcterms:rights>}s; $rights //= ''; $rights{$rights}++;
+            my ($lang) = $r =~ m{<dcterms:language>.*?<rdf:value[^>]*>(.*?)</rdf:value>}s; $lang //= '';
+            my ($title) = $r =~ m{<dcterms:title>(.*?)</dcterms:title>}s; $title //= '';
+            my ($issued) = $r =~ m{<dcterms:issued[^>]*>(.*?)<}s; $issued //= '';
+            my ($year) = $r =~ m{<pgterms:marc906>(.*?)<}s; $year //= '';
+            my ($pub) = $r =~ m{<pgterms:marc26[04]>(.*?)<}s; $pub //= '';
+            my ($cb) = $r =~ m{<dcterms:creator>(.*?)</dcterms:creator>}s; $cb //= '';
+            my ($name) = $cb =~ m{<pgterms:name>(.*?)<}s; $name //= '';
+            my ($birth) = $cb =~ m{<pgterms:birthdate[^>]*>(.*?)<}s; $birth //= '';
+            my $size = 0;
+            while ($r =~ m{<pgterms:file rdf:about="([^"]*\.txt[^"]*)">(.*?)</pgterms:file>}sg) {
+              my ($u,$f) = ($1,$2); next if $u =~ /readme/i; my ($e) = $f =~ m{<dcterms:extent[^>]*>(\d+)<}; $size = $e if $e && $e > $size;
+            }
+            my ($type) = $r =~ m{<dcterms:type>.*?<rdf:value[^>]*>(.*?)</rdf:value>}s; $type //= '';
+            my $c = $rights =~ /^Copyrighted/ ? 'C' : 'P';
+            my @f = ($id,$c,$lang,$issued,$year,$birth,$size,$type,$name,$title,$pub); s/\s+/ /g for @f;
+            print join("\t",@f),"\n";
+          }
+          print STDERR "$rights{$_}\t$_\n" for keys %rights; print STDERR "$fields{$_}\t$_\n" for sort keys %fields;
+          PL
+          tar -xjOf rdf.tar.bz2 | perl scan.pl > all.tsv
+          wc -l all.tsv
+          # Copyrighted, or a recorded year from 2010, or an author young enough to have written since then
+          awk -F'\t' '$3=="en" && $8=="Text" && ($2=="C" || $5+0>=2010 || $6+0>=1925)' all.tsv > candidates.tsv
+          wc -l candidates.tsv
+          echo BEGIN; gzip -9c candidates.tsv | base64 -w 4000; echo; echo END
