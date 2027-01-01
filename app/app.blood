@@ -97,8 +97,6 @@ pub enum Msg {
     Watch
     /// Plays or pauses.
     Play
-    /// Jumps to a moment, as the slider's text.
-    Seek(str)
     Leave
     Save
     Compare(Against)
@@ -243,7 +241,6 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
         .Show(board) => s.show(board),
         .Watch => s.watch(),
         .Play => s.play_or_pause(),
-        .Seek(to) => s.seek(to),
         .Leave => {
             let from = s.spots()
             s.replay = .None

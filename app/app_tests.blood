@@ -144,14 +144,36 @@ test "the replay starts on QWERTY and ends on the text's own layout" {
     assert t.state().slots == keystroke.Problem.new(t.state().counts()).solve()
 }
 
-test "the replay can be paused, moved through and left" {
+test "the replay starts slowly, speeds up and slows down" {
+    let t = web.TestApp.new(app(), model())?
+    t.send(.Watch)
+    let .Some(r) = t.state().replay else { assert false; return }
+    // How far the keys have gone after each part of the time.
+    let gone: fn(Replay, f64) -> f64 = { r, part =>
+        let at = r.moment_at(part)
+        let i = at.to_u64()
+        if i + 1 >= r.travel.len() { r.travel[i] } else { std.f64.lerp(r.travel[i], r.travel[i + 1], at - i.to_f64()) }
+    }
+    let first = gone(r, 0.1)
+    let middle = gone(r, 0.55) - gone(r, 0.45)
+    let last = gone(r, 1.0) - gone(r, 0.9)
+    assert r.moment_at(0.0) == 0.0
+    assert r.moment_at(1.0) == r.last()
+    assert middle > 3.0 * first
+    assert middle > 3.0 * last
+}
+
+test "the replay can be paused, played again and left" {
     let t = web.TestApp.new(app(), model())?
     t.send(.Watch)
     t.send(.Play)
     assert !t.state().is_playing()
-    t.send(.Seek("7"))
-    assert t.state().replay is .Some(r) && r.at == 7.0
-    t.send(.Seek("99999"))
+    let held = t.state().spots()
+    t.send(.Frame(500.0))
+    assert t.state().spots() == held
+    t.send(.Play)
+    t.send(.Frame(REPLAY_MS))
+    assert !t.state().is_playing()
     assert t.state().replay is .Some(r) && r.at == r.last()
     t.send(.Play)
     assert t.state().replay is .Some(r) && r.at == 0.0

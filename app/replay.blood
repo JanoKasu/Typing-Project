@@ -1,9 +1,8 @@
 /// Watching the optimizer work: its winning search, played back on the keyboard.
 namespace app
 
-/// How long the keys take to leave QWERTY, and then to pass each moment.
-const GATHER_MS: f64 = 1000.0
-const MOMENT_MS: f64 = 130.0
+/// How long the whole replay takes.
+pub const REPLAY_MS: f64 = 6000.0
 const CHART_W: f64 = 600.0
 const CHART_H: f64 = 90.0
 
@@ -14,10 +13,14 @@ pub struct Replay {
     pub spots: Vec<f64>
     /// Percent less effort than QWERTY at each moment.
     pub saved: Vec<f64>
+    /// How far the keys have travelled by each moment, so that the pace follows what is seen.
+    pub travel: Vec<f64>
     /// The first moment that swaps keys.
     pub swaps_from: u64
     /// The moment showing now. Between two moments, the keys are between their places.
     pub at: f64
+    /// How long it has played, in milliseconds.
+    pub played: f64
     pub playing: bool
 }
 
@@ -35,9 +38,17 @@ pub fn State.watch(mut s: State) {
     let problem = keystroke.Problem.new(s.counts())
     let (slots, moments) = problem.watch(places)
     let start = problem.cost(keystroke.qwerty_slots())
-    let r = Replay { spots: settled(keystroke.qwerty_slots()), saved: [0.0], swaps_from: 0, at: 0.0, playing: !s.still }
+    let r = Replay { spots: settled(keystroke.qwerty_slots()), saved: [0.0], travel: [0.0], swaps_from: 0, at: 0.0, played: 0.0, playing: !s.still }
     for m in moments {
+        let before = r.spots.len() - m.at.len()
+        let sum: f64 = 0.0
+        for i in 0..m.at.len() {
+            let gap = m.at[i] - r.spots[before + i]
+            sum += gap * gap
+        }
         for x in m.at { r.spots.push(x) }
+        // The square favors a few keys going far, as in a swap. The 1 keeps still moments from taking no time.
+        r.travel.push(r.travel[r.travel.len() - 1] + (sum / keystroke.KEY_COUNT.to_f64()).sqrt() + 1.0)
         if m.swaps && r.swaps_from == 0 { r.swaps_from = r.saved.len() }
         r.saved.push((1.0 - m.cost / start) * 100.0)
     }
@@ -53,13 +64,25 @@ pub fn State.is_playing(s: State) -> bool {
     if s.replay is .Some(r) { r.playing } else { false }
 }
 
+/// The moment to show after `part` of the replay's time. It starts slowly, speeds up, and
+/// slows down again at the end.
+pub fn Replay.moment_at(r: Replay, part: f64) -> f64 {
+    if part >= 1.0 { return r.last() }
+    let eased = part * part * (3.0 - 2.0 * part)
+    let gone = eased * r.travel[r.travel.len() - 1]
+    let i: u64 = 1
+    while r.travel[i] < gone { i += 1 }
+    (i - 1).to_f64() + (gone - r.travel[i - 1]) / (r.travel[i] - r.travel[i - 1])
+}
+
 /// Moves the replay along by `ms` milliseconds.
 pub fn State.play_on(mut s: State, ms: f64) {
     let .Some(r) = s.replay else { return }
     if !r.playing { return }
     let next = r.clone()
-    next.at = std.f64.min(r.last(), r.at + ms / (if r.at < 1.0 { GATHER_MS } else { MOMENT_MS }))
-    next.playing = next.at < r.last()
+    next.played = std.f64.min(REPLAY_MS, r.played + ms)
+    next.at = r.moment_at(next.played / REPLAY_MS)
+    next.playing = next.played < REPLAY_MS
     s.replay = .Some(move next)
 }
 
@@ -67,17 +90,11 @@ pub fn State.play_on(mut s: State, ms: f64) {
 pub fn State.play_or_pause(mut s: State) {
     let .Some(r) = s.replay else { return }
     let next = r.clone()
-    if r.at >= r.last() { next.at = 0.0 }
+    if r.at >= r.last() {
+        next.at = 0.0
+        next.played = 0.0
+    }
     next.playing = !r.playing
-    s.replay = .Some(move next)
-}
-
-/// Jumps to a moment and stays there.
-pub fn State.seek(mut s: State, to: str) {
-    let .Some(r) = s.replay else { return }
-    let next = r.clone()
-    next.at = std.f64.min(r.last(), (std.text.parse_u64(to) ?? 0).to_f64())
-    next.playing = false
     s.replay = .Some(move next)
 }
 
@@ -121,8 +138,6 @@ pub fn draw_replay(r: Replay, mut v: web.View<Msg>) {
     for i in 0..r.saved.len() {
         line.push("${if i == 0 { "M" } else { "L" }}${fixed(i.to_f64() / r.last() * CHART_W, 1)} ${fixed(height(r.saved[i], low, high), 1)}")
     }
-    let here = (r.at + 0.5).to_u64()
-    let now = "${here}"
     v.div(class: "replay", role: "group", label: "Optimizer replay") { v =>
         v.div(class: "scores") { v =>
             v.cls_text("strong", "", r.score())
@@ -145,7 +160,6 @@ pub fn draw_replay(r: Replay, mut v: web.View<Msg>) {
                 v.attr("y2", fixed(CHART_H, 0))
             }
         }
-        v.field("moment", "Moment in the search", now, attrs: [("type", "range"), ("min", "0"), ("max", fixed(r.last(), 0)), ("aria-valuetext", r.score())]) { move to => .Seek(move to) }
         v.div(class: "tools") { v =>
             v.button("play", if r.playing { "Pause" } else if r.at >= r.last() { "Play again" } else { "Play" }, .Play)
             v.button("leave", "Close", .Leave)

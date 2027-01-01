@@ -49,10 +49,9 @@ priv fn check(mut p: Page)
     p.expect("book order", ORDER, "kgpuymlcfvhaieortsnd/j,.;xwbqz")?
     p.expect("different places", "new Set([...document.querySelectorAll('.cap')].map(e => e.style.cssText)).size", "30")?
 
-    // The replay plays, moves with its slider, and closes on the layout it found.
+    // The replay plays to its end, and closes on the layout it found.
     p.click(".tools button:nth-of-type(1)")?
-    p.expect("replay moves", "document.querySelector('.replay input').value > 3", "true")?
-    p.expect("slider", "(() => { const e = document.querySelector('.replay input'); if (e.type != 'range') return e.type; e.value = e.max; e.dispatchEvent(new Event('input', { bubbles: true })); return 'range' })()", "range")?
+    p.expect("replay moves", "document.querySelector('.replay .about').textContent.startsWith('Step')", "true")?
     p.expect("replay ends", "document.querySelector('.replay .about').textContent.startsWith('Done.')", "true")?
     p.click(".replay .tools button:nth-of-type(2)")?
     p.expect_count(".replay", 0)?

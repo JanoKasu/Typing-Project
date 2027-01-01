@@ -78,11 +78,7 @@ textarea::placeholder { color: #5c6688; }
 .replay path { fill: none; stroke: var(--thread); stroke-width: 3; vector-effect: non-scaling-stroke; }
 .replay line { stroke: #93a8ee; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .replay .now { stroke: #fff; stroke-width: 2; }
-.replay input { appearance: none; display: block; width: 100%; height: 44px; margin: 0; background: none; cursor: pointer; }
-.replay input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: #93a8ee; }
-.replay input::-moz-range-track { height: 6px; border-radius: 3px; background: #93a8ee; }
-.replay input::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; background: var(--thread); }
-.replay input::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--thread); }
+.replay .tools { margin-top: 16px; }
 .replay .about { margin-top: 12px; }
 
 .apart { padding: 56px 0 64px; }
